@@ -55,6 +55,7 @@ These refine the tasks below and win over them where they differ. Include the on
   `gone`, never by main-agent activity. After a denial a fish may keep tapping until the turn ends.
 - R7 (Task 4): only bad-key requests are slowed, counted per client address. A valid key is never refused.
 - R8 (Task 6): the page pings every 10 s and measures ages with the relay's clock (`now` in the message).
+- R9 (all tasks): Node 22 does not accept a test folder; run `node --test "<folder>/*.test.mjs"`.
 
 ## File Structure
 
@@ -103,10 +104,10 @@ test('summary names fields and never copies content', () => {
 });
 ```
 
-- [ ] **Step 2: Run `node --test probe/test/`.** Expected: FAIL, `summarise` not found.
+- [ ] **Step 2: Run `node --test "probe/test/*.test.mjs"`.** Expected: FAIL, `summarise` not found.
 - [ ] **Step 3: Implement `log.mjs`.** Record: time, event, field names, `tool`, `hasAgentId`, `source`, `reason`, `notification_type`, background task count, `context_window`, the key names of the transcript's last `usage`, whether `CLAUDE_CODE_REMOTE` and `CLAUDE_CODE_REMOTE_SESSION_ID` are set.
 - [ ] **Step 4: Register** `log.mjs` in `hooks.json` for SessionStart, UserPromptSubmit, PermissionRequest, PreToolUse, PostToolUse, PostToolUseFailure, Stop, StopFailure, Interrupt, Notification, SessionEnd, each `"async": true`. Command: `node "${CLAUDE_PLUGIN_ROOT}/hooks/log.mjs"`.
-- [ ] **Step 5: Run `node --test probe/test/`.** Expected: PASS. Commit.
+- [ ] **Step 5: Run `node --test "probe/test/*.test.mjs"`.** Expected: PASS. Commit.
 - [ ] **Step 6: With the owner's yes, save the probe to their account.** In a new cloud session and in each PC setup, do in order: ask for a question (AskUserQuestion); trigger a permission prompt and approve a command that runs 30 seconds; trigger one and deny; trigger one and press Esc; start a background task; end the session.
 - [ ] **Step 7: Write `docs/probe-findings.md`:** a table of event by setup (fired or not), event order and delay around approve, deny and Esc, the shape of `usage` and `context_window`, and the plugin sync result per setup.
 - [ ] **Step 8: Gate.** If PermissionRequest or the AskUserQuestion PreToolUse does not fire in a cloud session, **stop and take it to the owner**. If a setup did not receive the plugin, record how to install it there. Remove the probe from the account. Commit.
@@ -173,7 +174,7 @@ test('no content leaves', () => assert.ok(!JSON.stringify(
   ev('UserPromptSubmit', { prompt: 'hunter2', cwd: '/home/hunter2' })).includes('hunter2')));
 ```
 
-- [ ] **Step 2: Run `node --test plugin/test/`.** Expected: FAIL, modules not found.
+- [ ] **Step 2: Run `node --test "plugin/test/*.test.mjs"`.** Expected: FAIL, modules not found.
 - [ ] **Step 3: Implement both.** Change the mapping only where `docs/probe-findings.md` shows a different event or field, and update the test with it.
 - [ ] **Step 4: Run again.** Expected: PASS. Commit.
 
@@ -211,7 +212,7 @@ test('finishing the awaited tool is never throttled', () => {
 
 `report.test.mjs` runs `report.mjs` as a child process with a temporary HOME and relay URL, and asserts for each case **exit 0, empty stdout and stderr, under 1000 ms**: stdin `not json`; empty `relayUrl`; URL on a closed port; a server that never answers; a server returning 500; PC with no key file (and no request made). One success case asserts the local server received exactly the `Report` keys and the `X-Aquarium-Key` header from the file.
 
-- [ ] **Step 2: Run `node --test plugin/test/`.** Expected: FAIL.
+- [ ] **Step 2: Run `node --test "plugin/test/*.test.mjs"`.** Expected: FAIL.
 - [ ] **Step 3: Implement.** `send` spawns `curl --silent --max-time 3 -H "content-type: application/json" --data-binary @-` (plus `-H @<headerFile>`), `detached`, `windowsHide`, output ignored, then `unref()`. Label: git `origin` repository name, else folder name. `title` from `session_title`. `AQUARIUM_RELAY_URL` overrides `config.json` for tests. `hooks.json` registers the events from Task 2 (`PreToolUse` with matcher `AskUserQuestion|ExitPlanMode`), all `"async": true`.
 - [ ] **Step 4: Run again.** Expected: PASS. Commit.
 
