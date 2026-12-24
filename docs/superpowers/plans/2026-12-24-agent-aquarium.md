@@ -93,6 +93,10 @@ These refine the tasks below and win over them where they differ. Include the on
   text. R17's matching does not apply. Task 3 registers both; their hooks must print nothing and exit 0, as exit 2
   declines the request.
 
+- R22 (Task 2): R18's harness prefixes also include `<wake`, `<webhook-payload`, `<child-session-event` and
+  `<cross-session-message`. Taking a typed prompt for a harness one only leaves a fish tapping until the turn ends;
+  the opposite mistake calms a waiting fish.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
