@@ -78,6 +78,10 @@ These refine the tasks below and win over them where they differ. Include the on
 - R16 (Task 4): a report counts as late only if it is older than what it is compared with by 60 s or less. Older
   than that means the sender's clock moved, and it is applied as new.
 
+- R17 (Tasks 2, 3): the plugin keeps a hash of each awaited call's `tool_input` in its local state file only, and
+  puts `needs` on a completion report only when the completed call's input matches one. So `git status` cannot
+  clear a waiting `git push`, and nothing new leaves the session. If the state cannot be read, send no `needs`.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
