@@ -17,6 +17,8 @@ const only = (tank: Tank) => {
   return fish[0];
 };
 const asks = (x: Partial<Report> = {}): Partial<Report> => ({ state: 'needs_you', tool: 'Bash', needs: 'Bash: npm', ...x });
+// The completion of that same call.
+const done = (x: Partial<Report> = {}): Partial<Report> => ({ ...asks(), state: 'working', ...x });
 
 test('unknown fields are dropped', () =>
   withTank((tank) => {
@@ -50,10 +52,10 @@ describe('waits', () => {
   test('only the awaited tool clears needs_you', () =>
     withTank((tank) => {
       tank.apply(base({ state: 'needs_you', tool: 'Bash', needs: 'Bash: npm', at: 1 }), 100);
-      tank.apply(base({ state: 'working', tool: 'Read', at: 2 }), 101);
-      tank.apply(base({ state: 'working', tool: 'Bash', agent: 'sub1', at: 3 }), 102);
+      tank.apply(base({ state: 'working', tool: 'Read', needs: 'Bash: npm', at: 2 }), 101);
+      tank.apply(base({ state: 'working', tool: 'Bash', needs: 'Bash: npm', agent: 'sub1', at: 3 }), 102);
       expect(tank.list()[0].state).toBe('needs_you');
-      tank.apply(base({ state: 'working', tool: 'Bash', at: 4 }), 103);
+      tank.apply(base({ state: 'working', tool: 'Bash', needs: 'Bash: npm', at: 4 }), 103);
       expect(tank.list()[0].state).toBe('working');
     }));
 
@@ -65,11 +67,11 @@ describe('waits', () => {
         asks({ at: 3, tool: 'Edit', needs: 'Edit: app.ts' }),
       ]);
       expect(only(tank)).toMatchObject({ needs: 'Bash: npm', tool: 'Bash', since: 100 });
-      feed(tank, [{ tool: 'Bash', at: 4 }], 200);
+      feed(tank, [done({ at: 4 })], 200);
       expect(only(tank)).toMatchObject({ state: 'needs_you', needs: 'Bash: git', since: 100, seen: 200 });
-      feed(tank, [{ tool: 'Bash', at: 5 }], 300);
+      feed(tank, [done({ at: 5, needs: 'Bash: git' })], 300);
       expect(only(tank)).toMatchObject({ state: 'needs_you', needs: 'Edit: app.ts', tool: 'Edit', since: 100 });
-      feed(tank, [{ tool: 'Edit', at: 6 }], 400);
+      feed(tank, [done({ at: 6, tool: 'Edit', needs: 'Edit: app.ts' })], 400);
       expect(only(tank)).toMatchObject({ state: 'working', since: 400 });
       expect(only(tank)).not.toHaveProperty('needs');
     }));
@@ -77,10 +79,44 @@ describe('waits', () => {
   test.each(['AskUserQuestion', 'ExitPlanMode'])('%s counts once per tool and agent', (tool) =>
     withTank((tank) => {
       // PreToolUse and PermissionRequest both report the one question.
-      feed(tank, [asks({ tool, at: 1 }), asks({ tool, at: 2 }), { tool, at: 3 }]);
+      feed(tank, [asks({ tool, at: 1 }), asks({ tool, at: 2 }), done({ tool, at: 3 })]);
       expect(only(tank).state).toBe('working');
-      feed(tank, [asks({ tool, at: 4 }), asks({ tool, at: 5, agent: 'sub1' }), { tool, at: 6 }], 200);
+      feed(tank, [asks({ tool, at: 4 }), asks({ tool, at: 5, agent: 'sub1' }), done({ tool, at: 6 })], 200);
       expect(only(tank)).toMatchObject({ state: 'needs_you', agent: 'sub1' });
+    }));
+
+  test('another call of the same tool does not clear a prompt', () =>
+    withTank((tank) => {
+      feed(tank, [
+        asks({ at: 1, tool: 'Read', needs: 'Read: .env' }),
+        done({ at: 2, tool: 'Read', needs: 'Read: app.ts' }),
+        done({ at: 3, tool: 'Read', needs: undefined }),
+      ]);
+      expect(only(tank)).toMatchObject({ state: 'needs_you', needs: 'Read: .env' });
+      feed(tank, [done({ at: 4, tool: 'Read', needs: 'Read: .env' })], 200);
+      expect(only(tank).state).toBe('working');
+      expect(only(tank)).not.toHaveProperty('needs');
+    }));
+
+  test('a working fish shows no needs line, though completions carry one', () =>
+    withTank((tank) => {
+      feed(tank, [done({ at: 1 })]);
+      expect(only(tank).state).toBe('working');
+      expect(only(tank)).not.toHaveProperty('needs');
+    }));
+
+  test.each([
+    ['its completion', done({ tool: 'AskUserQuestion', needs: 'has a question' })],
+    ['the turn ending', { state: 'your_turn' }],
+    ['a new prompt', { state: 'working' }],
+  ] as const)('a second question is not cleared by %s sent before it', (_name, earlier) =>
+    withTank((tank) => {
+      const question = (at: number) => asks({ at, tool: 'AskUserQuestion', needs: 'has a question' });
+      // In either order of arrival, the wait is as new as the newest question.
+      feed(tank, [question(1), question(5), { ...earlier, at: 3 }]);
+      expect(only(tank).state).toBe('needs_you');
+      feed(tank, [{ ...question(5), id: 's2' }, { ...question(1), id: 's2' }, { ...earlier, id: 's2', at: 3 }], 200);
+      expect(tank.list().map((f) => f.state)).toEqual(['needs_you', 'needs_you']);
     }));
 
   test('a new prompt clears main-agent waits only', () =>
@@ -91,9 +127,9 @@ describe('waits', () => {
 
   test('a subagent wait is not cleared by main-agent activity', () =>
     withTank((tank) => {
-      feed(tank, [asks({ at: 1, agent: 'sub1' }), { at: 2, tool: 'Bash' }, { at: 3 }, { at: 4, tool: 'Bash', agent: 'sub2' }]);
+      feed(tank, [asks({ at: 1, agent: 'sub1' }), done({ at: 2 }), { at: 3 }, done({ at: 4, agent: 'sub2' })]);
       expect(only(tank).state).toBe('needs_you');
-      feed(tank, [{ at: 5, tool: 'Bash', agent: 'sub1' }], 200);
+      feed(tank, [done({ at: 5, agent: 'sub1' })], 200);
       expect(only(tank).state).toBe('working');
     }));
 
@@ -123,7 +159,7 @@ describe('waits', () => {
     withTank((tank) => {
       // The fish has waited since 1, so a report sent at 3 is not stale, but
       // it was sent before the Bash prompt at 5 and cannot be its answer.
-      feed(tank, [asks({ at: 1, tool: 'Edit' }), asks({ at: 5 }), { at: 3, tool: 'Bash' }, { at: 6, tool: 'Edit' }]);
+      feed(tank, [asks({ at: 1, tool: 'Edit' }), asks({ at: 5 }), done({ at: 3 }), done({ at: 6, tool: 'Edit' })]);
       expect(only(tank)).toMatchObject({ state: 'needs_you', tool: 'Bash' });
     }));
 
@@ -148,9 +184,9 @@ describe('a prompt that arrives late', () => {
     withTank((tank) => {
       // A is open. B is raised at 4, A's tool finishes at 5, and that report
       // overtakes B's on the way here.
-      feed(tank, [asks({ at: 1 }), { at: 5, tool: 'Bash' }, asks({ at: 4, tool: 'Edit', needs: 'Edit: app.ts' })]);
+      feed(tank, [asks({ at: 1 }), done({ at: 5 }), asks({ at: 4, tool: 'Edit', needs: 'Edit: app.ts' })]);
       expect(only(tank)).toMatchObject({ state: 'needs_you', needs: 'Edit: app.ts', since: 102 });
-      feed(tank, [{ at: 6, tool: 'Edit' }], 200);
+      feed(tank, [done({ at: 6, tool: 'Edit', needs: 'Edit: app.ts' })], 200);
       expect(only(tank).state).toBe('working');
     }));
 
@@ -175,6 +211,59 @@ describe('a prompt that arrives late', () => {
     withTank((tank) => {
       feed(tank, [{ at: 5, tool: 'Read' }, { state: 'your_turn', at: 3 }, asks({ at: 2 })]);
       expect(only(tank)).toMatchObject({ state: 'working', seen: 100 });
+    }));
+});
+
+describe('a sender clock that goes back', () => {
+  const T = 10 * HOUR;
+  const BACK = T - HOUR;
+
+  test.each([
+    ['the turn ended', { state: 'your_turn' }],
+    ['a new prompt', { state: 'working' }],
+  ] as const)('does not hide a prompt raised after %s', (_name, before) =>
+    withTank((tank) => {
+      feed(tank, [{ ...before, at: T }, asks({ at: BACK })]);
+      expect(only(tank).state).toBe('needs_you');
+    }));
+
+  test('does not hide a state change', () =>
+    withTank((tank) => {
+      feed(tank, [{ state: 'your_turn', at: T }, { at: BACK }]);
+      expect(only(tank).state).toBe('working');
+    }));
+
+  test('does not stop a completion clearing an older prompt', () =>
+    withTank((tank) => {
+      feed(tank, [asks({ at: T }), done({ at: BACK })]);
+      expect(only(tank).state).toBe('working');
+    }));
+
+  test.each([
+    [5_000, 'your_turn'],
+    [60_000, 'your_turn'],
+    [60_001, 'needs_you'],
+  ])('a prompt %i ms older than the turn end gives %s', (late, state) =>
+    withTank((tank) => {
+      feed(tank, [{ state: 'your_turn', at: T }, asks({ at: T - late })]);
+      expect(only(tank).state).toBe(state);
+    }));
+
+  test('a report a few seconds late is still ignored, before and after the step', () =>
+    withTank((tank) => {
+      feed(tank, [{ state: 'your_turn', at: T }, { at: T - 5_000, tool: 'Read' }]);
+      expect(only(tank).state).toBe('your_turn');
+      feed(tank, [{ state: 'your_turn', at: BACK }, { at: BACK - 5_000, tool: 'Read' }], 200);
+      expect(only(tank)).toMatchObject({ state: 'your_turn', seen: 200 });
+    }));
+
+  test('stored times follow it, so they cannot bite when the clock catches up', () =>
+    withTank((tank) => {
+      // The Read heartbeat shows the step but changes no state and ends nothing.
+      feed(tank, [{ at: T }, { at: BACK, tool: 'Read' }, asks({ at: T - 30_000 })]);
+      expect(only(tank).state).toBe('needs_you');
+      feed(tank, [{ id: 's2', at: T }, { id: 's2', at: BACK, tool: 'Read' }, { id: 's2', state: 'your_turn', at: T - 30_000 }], 200);
+      expect(tank.list().find((f) => f.id === 's2')!.state).toBe('your_turn');
     }));
 });
 

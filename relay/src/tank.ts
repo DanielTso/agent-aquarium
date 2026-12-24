@@ -5,6 +5,9 @@ const TOMBSTONE_MS = 5 * 60_000;
 const STALE_MS = 12 * 60 * 60_000;
 const MAX_FISH = 100;
 const MAX_WAITS = 50;
+// A report that looks older than a stored time by more than this was not delayed:
+// the sender's clock went back.
+const MAX_LATE_MS = 60_000;
 // Two hooks report each of these, so one prompt arrives twice.
 const ONE_PER_CALLER = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
@@ -30,12 +33,29 @@ function isStale(prev: Row, report: Report): boolean {
   return report.at < prev.endedAll || (report.agent === undefined && report.at < prev.endedMain);
 }
 
+// Brings stored times further ahead than that down to the new clock, so that
+// every comparison of `at`s finds a report late only within that margin.
+function followClock(row: Row, at: number): Row {
+  const ahead = (stored: number) => stored - at > MAX_LATE_MS;
+  return {
+    ...row,
+    changedAt: ahead(row.changedAt) ? at : row.changedAt,
+    // An ending seen on the old clock says nothing about prompts on the new one.
+    endedAll: ahead(row.endedAll) ? 0 : row.endedAll,
+    endedMain: ahead(row.endedMain) ? 0 : row.endedMain,
+    waits: row.waits.map((w) => (ahead(w.at) ? { ...w, at } : w)),
+  };
+}
+
 function waitsAfter(waits: Wait[], report: Report): Wait[] {
   const { state, at, tool, agent, needs } = report;
   if (state === 'needs_you') {
-    const repeat =
-      tool !== undefined && ONE_PER_CALLER.has(tool) && waits.some((w) => w.tool === tool && w.agent === agent);
-    return repeat || waits.length >= MAX_WAITS ? waits : [...waits, { at, tool, agent, needs }];
+    if (tool !== undefined && ONE_PER_CALLER.has(tool)) {
+      const i = waits.findIndex((w) => w.tool === tool && w.agent === agent);
+      // The same prompt again, or a later question: as new as the newest of them.
+      if (i >= 0) return waits.with(i, { ...waits[i], at: Math.max(waits[i].at, at) });
+    }
+    return waits.length >= MAX_WAITS ? waits : [...waits, { at, tool, agent, needs }];
   }
   // A report cannot answer a prompt raised after it was sent.
   const answerable = (w: Wait) => w.at <= at;
@@ -43,7 +63,10 @@ function waitsAfter(waits: Wait[], report: Report): Wait[] {
     return waits.filter((w) => w.agent !== undefined || !answerable(w));
   }
   if (state === 'working') {
-    const done = waits.findIndex((w) => w.tool === tool && w.agent === agent && answerable(w));
+    // `needs` tells one call of a tool from another.
+    const done = waits.findIndex(
+      (w) => w.tool === tool && w.agent === agent && w.needs === needs && answerable(w),
+    );
     return waits.filter((_, i) => i !== done);
   }
   return waits.filter((w) => !answerable(w)); // your_turn, gone
@@ -65,6 +88,7 @@ export class Tank extends DurableObject<Cloudflare.Env> {
     const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM fish WHERE id = ?', report.id).toArray()[0];
     let prev: Row | undefined = row && JSON.parse(row.data);
     if (prev?.fish.state === 'gone' && now - prev.fish.seen > TOMBSTONE_MS) prev = undefined;
+    if (prev) prev = followClock(prev, report.at);
     const endedAll = Math.max(prev?.endedAll ?? 0, endsAll(report) ? report.at : 0);
     const endedMain = Math.max(prev?.endedMain ?? 0, endsMain(report) ? report.at : 0);
     if (prev && isStale(prev, report)) {
