@@ -382,6 +382,8 @@ test('the command stops plainly when the terminal closes at the question', () =>
 test('node scripts/setup.mjs --new-keys replaces both keys', () => {
   const first = command([]);
   const old = first.pc.state().secrets;
+  assert.equal(first.run([]).status, 0);
+  assert.deepEqual(first.pc.state().secrets, old);
   const { status, stderr } = first.run(['--new-keys']);
   assert.equal(status, 0, stderr);
   const now = first.pc.state().secrets;
