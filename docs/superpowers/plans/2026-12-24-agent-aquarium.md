@@ -71,6 +71,13 @@ These refine the tasks below and win over them where they differ. Include the on
 - R14 (Task 3): the plugin cuts fields to the relay's limits before sending (id 128, label 100, title 200, needs 80,
   tool 200, agent 128); a report over a limit is rejected whole.
 
+- R15 (Tasks 2, 3, 4): two calls to one tool must not clear each other. Completion reports (PostToolUse,
+  PostToolUseFailure) carry the same `needs` line as the prompt would (`has a question` and `plan to approve` for
+  those two tools), and a wait is removed only when tool, agent and `needs` all match. A working fish shows no line.
+  The plugin's throttle matches on all three.
+- R16 (Task 4): a report counts as late only if it is older than what it is compared with by 60 s or less. Older
+  than that means the sender's clock moved, and it is applied as new.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
