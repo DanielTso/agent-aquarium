@@ -88,6 +88,11 @@ These refine the tasks below and win over them where they differ. Include the on
 - R20 (Tasks 2, 3): R17's input matching does not apply to `AskUserQuestion` and `ExitPlanMode`. Their completions
   always carry their fixed line, because their input can change once answered and they have one wait per agent.
 
+- R21 (Tasks 2, 3): a connector asking for input also waits for the owner. `Elicitation` reports `needs_you` and
+  `ElicitationResult` reports `working`, both with `tool: 'Elicitation'` and the line `needs input`, and no message
+  text. R17's matching does not apply. Task 3 registers both; their hooks must print nothing and exit 0, as exit 2
+  declines the request.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
