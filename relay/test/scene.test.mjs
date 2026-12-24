@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { layout, view } from '../public/model.js';
-import { bodySize, glide, leavers, look, makeChimer, nameLines, place, roomiest, swim, textPlan, waitText } from '../public/scene.js';
+import { bodySize, glide, leavers, look, makeChimer, nameLines, place, roomiest, swim, textPlan, waitingWords, waitText } from '../public/scene.js';
 
 const MIN = 60_000;
 const NOW = 1_000_000_000;
@@ -194,6 +194,28 @@ test('the waiting time is said in full, and alone when the phrase has no room', 
   assert.deepEqual(waitText('tap', '1 h 39 min', 14, fits(24 * 12)), { text: 'needs you for 1 h 39 min', size: 12 });
   assert.deepEqual(waitText('tap', '1 h 39 min', 14, fits(24 * 12 - 1)), { text: '1 h 39 min', size: 14 });
   assert.deepEqual(waitText('tap', '1 h 39 min', 14, fits(50)), { text: '1 h 39 min', size: 5 }); // small, never cut
+});
+
+test('when a waiting cell is too low, the need goes first, then the name, and never the time', () => {
+  const words = { mood: 'tap', name: 'docs', needs: 'Bash: git', time: '1 h 39 min' };
+  const plan = { size: 14, most: 3, width: 300 };
+  const said = (room, whole, x = {}) =>
+    waitingWords({ ...plan, room, whole }, { ...words, ...x }, (size, _bold, text) => size * text.length * 0.5);
+  const parts = (lines) => lines.map((l) => l.part);
+  const tall = (lines) => lines.reduce((sum, l) => sum + l.size * 1.2, 0);
+  assert.deepEqual(parts(said(60, 70)), ['name', 'needs', 'wait']);
+  assert.deepEqual(parts(said(50, 60)), ['name', 'wait']);
+  const small = said(30, 40);
+  assert.deepEqual(parts(small), ['name', 'wait']);
+  assert.ok(small[0].size < 14 && small[1].size === 14);
+  assert.deepEqual(parts(said(20, 30)), ['wait']);
+  assert.deepEqual(said(0, 12).map((l) => [l.part, l.size]), [['wait', 10]]);
+  for (let whole = 4; whole < 90; whole++) {
+    const lines = said(Math.max(0, whole - 14), whole);
+    assert.equal(lines.at(-1).part, 'wait');
+    assert.ok(tall(lines) <= whole, `${whole}: ${tall(lines)}`);
+  }
+  assert.deepEqual(parts(said(60, 70, { needs: '' })), ['name', 'wait']);
 });
 
 test('a session keeps its looks, and sessions differ', () => {

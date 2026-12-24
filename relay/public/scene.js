@@ -57,24 +57,30 @@ export function swim(t, phase, range) {
   return { x: Math.sin(angle) * range, facing: clamp(Math.cos(angle) * 12, -1, 1) };
 }
 
+const LEAST_FISH = 12;
+
 // How a cell's words are set: their size, the width they may take and the most
 // lines. In a wide cell a waiting fish has them beside it, which leaves both larger.
+// A waiting fish's words may be `room` high, and its time alone may take the `whole`
+// height, over the fish if need be.
 export function textPlan({ w, h }, waits) {
   if (!waits) {
     const most = h > 150 ? 3 : h > 105 ? 2 : 1;
     return { beside: false, pad: 4, most, size: Math.round(clamp(Math.min(h * 0.12, w * 0.09), 14, 34)), width: w - 12 };
   }
-  const pad = clamp(Math.min(w, h) * 0.07, 6, 30);
+  const least = Math.min(w, h);
+  const pad = clamp(least * 0.07, Math.min(6, least * 0.1), 30);
+  const whole = h - 2 * pad;
   if (w > h * 1.7) {
     const most = h > 150 ? 5 : 3;
     const bodyWidth = Math.min((h - 2 * pad) * 1.16, w * 0.42);
     const width = w - bodyWidth - 3.6 * pad;
     const size = Math.round(clamp(Math.min(h * (most === 5 ? 0.135 : 0.2), width * 0.075), 14, 64));
-    return { beside: true, pad, most, size, width, bodyWidth };
+    return { beside: true, pad, most, size, width, bodyWidth, room: whole, whole };
   }
   const most = h > 150 ? 4 : 3;
   const size = Math.round(clamp(Math.min(h * 0.08, w * 0.075), 14, 54));
-  return { beside: false, pad, most, size, width: w - 2 * pad };
+  return { beside: false, pad, most, size, width: w - 2 * pad, room: whole - pad * 0.6 - LEAST_FISH, whole };
 }
 
 // The largest size, within the height of the plan's lines, at which three lines
@@ -107,6 +113,32 @@ export function nameLines(text, maxWidth, maxLines, measure) {
   return [first.trimEnd(), ...nameLines(text.slice(first.length), maxWidth, maxLines - 1, measure)];
 }
 
+const LINE = 1.2; // the height of a line, in letter sizes
+const LEAST_NAME = 9;
+export const linesHeight = (lines) => lines.reduce((sum, line) => sum + line.size * LINE, 0);
+
+// The words of a waiting fish, from the top: its name, what it needs and how long it
+// has waited. Where the cell is too low for all of it the need goes first, then the
+// name shrinks and goes. The time is always there, whole. `width(size, bold, text)`
+// measures.
+export function waitingWords(plan, { mood, name, needs, time }, width) {
+  const fits = (size, bold, text) => width(size, bold, text) <= plan.width;
+  const size = roomiest(plan, (s) => fits(s, true, name) && fits(s, false, needs) && fits(s, true, `needs you for ${time}`));
+  const set = (part, text, s, bold, most, breaks) =>
+    breaks(text, plan.width, most, (t) => width(s, bold, t)).map((line) => ({ part, text: line, size: s, bold }));
+  const inHeight = (s, text) => s * LINE <= plan.whole && fits(s, true, text);
+  const wait = { part: 'wait', ...waitText(mood, time, size, inHeight), bold: true };
+
+  const names = set('name', name, size, true, Math.min(2, plan.most - 2), nameLines);
+  const need = set('needs', needs, size, false, Math.min(2, plan.most - 1 - names.length), wrap);
+  for (const lines of [[...names, ...need, wait], [...names, wait]]) if (linesHeight(lines) <= plan.room) return lines;
+  for (let s = size; s >= LEAST_NAME; s--) {
+    const lines = [...set('name', name, s, true, 1, wrap), wait];
+    if (linesHeight(lines) <= plan.room) return lines;
+  }
+  return [wait];
+}
+
 // The room for the fish and for its words, apart from each other inside the cell.
 export function place({ x, y, w, h }, { beside, pad, width, bodyWidth }, textHeight) {
   if (beside) {
@@ -122,7 +154,8 @@ export function place({ x, y, w, h }, { beside, pad, width, bodyWidth }, textHei
   const top = y + pad + Math.max(0, (free - tall) / 2);
   return {
     body: { x: x + pad, y: top, w: w - 2 * pad, h: tall },
-    words: { x: x + (w - width) / 2, y: top + tall + gap, w: width, h: textHeight },
+    // In a very low cell over the fish, rather than out of the cell.
+    words: { x: x + (w - width) / 2, y: Math.min(top + tall + gap, y + h - pad - textHeight), w: width, h: textHeight },
   };
 }
 

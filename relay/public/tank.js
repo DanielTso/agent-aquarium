@@ -2,7 +2,7 @@
 // sent is shown with textContent or drawn as canvas text, never as markup.
 import { facingFish, knocking, pane, scenery, sideFish } from './art.js';
 import { duration, layout, linkFor, notice, retryDelay, view, wrap } from './model.js';
-import { bodySize, glide, leavers, look, makeChimer, nameLines, place, roomiest, swim, textPlan, waitText } from './scene.js';
+import { bodySize, glide, leavers, linesHeight, look, makeChimer, nameLines, place, swim, textPlan, waitingWords } from './scene.js';
 import { makeSound } from './sound.js';
 
 const PING_MS = 10_000;
@@ -139,6 +139,10 @@ const FACE = '"sans-serif-condensed", "Roboto Condensed", "Arial Narrow", system
 const font = (size, bold) => `${bold ? 700 : 400} ${size}px ${FACE}`;
 
 const mayMove = () => !document.hidden && !lost && !calmly.matches;
+// The words of a waiting fish, on a lit pane and on a dimmed one.
+const LIT = { name: '#2b1304', needs: '#5a2a10', wait: '#a82a08' };
+const DIM = { name: '#fff3dc', needs: '#e6cfa8', wait: '#ffcf8a' };
+
 const moves = () => mayMove() && cells.length + ghosts.length > 0;
 
 function sendOff(gone) {
@@ -165,23 +169,18 @@ function prepare({ fish: f, x, y, w, h }, now, settled) {
   };
   const name = f.label || 'session';
   if (waiting) {
-    const sure = f.mood === 'tap';
-    const needs = f.needs ?? '';
-    const time = duration(now - f.since);
-    const fits = (size, bold, text) => {
+    const colours = f.mood === 'tap' ? LIT : DIM;
+    const text = { mood: f.mood, name, needs: f.needs ?? '', time: duration(now - f.since) };
+    const measure = (size, bold, words) => {
       ctx.font = font(size, bold);
-      return width(text) <= plan.width;
+      return width(words);
     };
-    const size = roomiest(plan, (s) => fits(s, true, name) && fits(s, false, needs) && fits(s, true, `needs you for ${time}`));
-    add(name, sure ? '#2b1304' : '#fff3dc', size, true, Math.min(2, plan.most - 2), nameLines);
-    add(needs, sure ? '#5a2a10' : '#e6cfa8', size, false, Math.min(2, plan.most - 1 - lines.length));
-    const wait = waitText(f.mood, time, size, (s, text) => fits(s, true, text));
-    lines.push({ ...wait, colour: sure ? '#a82a08' : '#ffcf8a', bold: true });
+    for (const line of waitingWords(plan, text, measure)) lines.push({ ...line, colour: colours[line.part] });
   } else {
     add(name, '#ffffff', plan.size, true, Math.max(1, plan.most - 1), nameLines);
     if (plan.most > 1) add(WORDS[f.mood], '#b9dbe0', Math.max(13, Math.round(plan.size * 0.8)), false, 1);
   }
-  const textHeight = lines.reduce((sum, line) => sum + line.size * 1.2, 0);
+  const textHeight = linesHeight(lines);
   const { body, words } = place({ x, y, w, h }, plan, textHeight);
   const size = { ...bodySize(body, f), mood: f.mood };
   const looks = look(f.id);

@@ -27,10 +27,15 @@ function context() {
     measureText: (text) => ({ width: widthOf(text, known.font) }),
     createLinearGradient: () => ({ addColorStop: nothing }),
     rect: (x, y, w, h) => (clip = { x, y, w, h }),
-    fillText: (text, x) => {
+    fillText: (text, x, y) => {
       const width = widthOf(text, known.font);
+      const half = Number(/(\d+)px/.exec(known.font)[1]) * 0.6; // of a line
       const left = known.textAlign === 'left' ? x : x - width / 2;
-      drawn.push({ text, inside: Boolean(clip) && left >= clip.x && left + width <= clip.x + clip.w });
+      // Inside the pane, whose border takes a little of the cell.
+      const edge = clip && Math.min(clip.w, clip.h) * 0.04;
+      const across = clip && left >= clip.x + edge && left + width <= clip.x + clip.w - edge;
+      const down = clip && y - half >= clip.y + edge && y + half <= clip.y + clip.h - edge;
+      drawn.push({ text, inside: Boolean(across && down), clip });
     },
   };
   return new Proxy(known, { get: (o, k) => (k in o ? o[k] : nothing), set: (o, k, v) => ((o[k] = v), true) });
@@ -152,6 +157,13 @@ for (const [w, h, all, waits] of [
   [1280, 720, 20, 8],
   [1138, 600, 20, 12],
   [1138, 600, 12, 12],
+  [1280, 800, 40, 30],
+  [1138, 600, 60, 60],
+  [960, 600, 50, 50],
+  [600, 960, 50, 50],
+  [780, 360, 30, 30],
+  [640, 360, 60, 60],
+  [360, 640, 100, 100], // as many as the relay keeps
 ]) {
   test(`at ${w}x${h}, ${waits} of ${all} waiting, every waiting time is whole`, async () => {
     Object.assign(stage, { clientWidth: w, clientHeight: h - 68 });
@@ -166,6 +178,6 @@ for (const [w, h, all, waits] of [
     await snapshot(...list);
     const lines = drawn.filter(({ text }) => said.some((s) => text === s || text === `needs you for ${s}`));
     assert.equal(lines.length, waits, JSON.stringify(drawn.map((d) => d.text)));
-    for (const line of lines) assert.ok(line.inside, line.text);
+    for (const line of lines) assert.ok(line.inside, JSON.stringify(line));
   });
 }
