@@ -1,8 +1,9 @@
 # Probe findings
 
 Tested 2026-12-24 in three new cloud sessions, with the probe's hooks run from the project's `.claude/settings.json`
-on a temporary branch. The account upload of the probe plugin did not reach new cloud sessions, so delivery by
-plugin is **not** verified yet.
+on a temporary branch. A fourth check, after the owner uploaded the probe as a `.zip` under Plugins, showed a new
+cloud session receiving it and running its hooks, so delivery by plugin works. An earlier save from a `.plugin` card
+had not reached new sessions.
 
 ## Gate: passed
 
@@ -31,4 +32,3 @@ Both signals for a waiting session fire in cloud.
 
 - A permission prompt for an ordinary command, approved or denied.
 - Windows terminal, desktop app, WSL and IDE extension.
-- The plugin reaching a session from the account.
