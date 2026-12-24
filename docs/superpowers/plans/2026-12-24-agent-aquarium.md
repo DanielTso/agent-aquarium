@@ -104,6 +104,9 @@ These refine the tasks below and win over them where they differ. Include the on
   Running it again redeploys and rebuilds the zip; keys change only with `--new-keys`. Running it is the owner's yes
   to deploy.
 
+- R24 (Task 8): "no chime on reconnect" means waits the page already knew stay silent. A wait that began while the
+  socket was down chimes once when it arrives. The first snapshot after a page load stays silent.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
