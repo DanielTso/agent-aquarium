@@ -8,6 +8,10 @@ const HARNESS_TAGS = ['<task-notification>', '<agent-message', '[SYSTEM NOTIFICA
 
 const text = (value) => (typeof value === 'string' && value !== '' ? value : undefined);
 
+// A connector asking the person for input, and the answer. Nothing of either is
+// read: the relay pairs them on this tool and line.
+const elicitation = (state) => ({ state, tool: 'Elicitation', needs: 'needs input' });
+
 // What the event says about the session, or null if nothing.
 function change(input) {
   const tool = text(input.tool_name);
@@ -31,6 +35,10 @@ function change(input) {
     case 'PostToolUseFailure':
       // With no tool it would read as a new prompt.
       return tool ? call('working') : null;
+    case 'Elicitation':
+      return elicitation('needs_you');
+    case 'ElicitationResult':
+      return elicitation('working'); // also after a decline or cancel
     case 'Stop': {
       const { background_tasks: tasks } = input;
       return { state: Array.isArray(tasks) && tasks.length > 0 ? 'working' : 'your_turn' };

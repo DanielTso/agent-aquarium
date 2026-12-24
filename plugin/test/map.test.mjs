@@ -148,3 +148,30 @@ test('never throws on bad input', () => {
   assert.equal(r.needs, 'Bash');
   assert.ok(!('agent' in r) && !('title' in r));
 });
+
+// The relay removes a wait only when tool, agent and needs all match.
+test('a connector asking for input needs you until it is answered', () => {
+  for (const extra of [{}, { agent_id: 'a1' }]) {
+    const asked = ev('Elicitation', extra);
+    const answered = ev('ElicitationResult', extra);
+    assert.equal(asked.state, 'needs_you');
+    assert.equal(answered.state, 'working');
+    for (const r of [asked, answered]) {
+      assert.equal(r.tool, 'Elicitation');
+      assert.equal(r.needs, 'needs input');
+      assert.equal(r.agent, extra.agent_id);
+    }
+  }
+});
+test('nothing from a connector request or its answer leaves', () => {
+  const content = {
+    message: 'hunter2', url: 'https://hunter2', mcp_server_name: 'hunter2', requested_schema: { hunter2: 1 },
+    content: { password: 'hunter2' }, action: 'hunter2', elicitation_id: 'hunter2', mode: 'hunter2',
+    tool_name: 'hunter2',
+  };
+  for (const e of ['Elicitation', 'ElicitationResult'])
+    assert.deepEqual(ev(e, content), {
+      v: 1, id: 's1', source: 'pc', label: 'repo', state: e === 'Elicitation' ? 'needs_you' : 'working', at: 1000,
+      needs: 'needs input', tool: 'Elicitation',
+    });
+});
