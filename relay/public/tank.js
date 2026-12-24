@@ -1,20 +1,23 @@
 // The tank page: the socket, the canvas and the touches. Everything a session
 // sent is shown with textContent or drawn as canvas text, never as markup.
+import { facingFish, knocking, pane, scenery, sideFish } from './art.js';
 import { duration, layout, linkFor, notice, retryDelay, view, wrap } from './model.js';
+import { bodySize, glide, leavers, look, nameLines, place, roomiest, startedWaiting, swim, textPlan, waitsIn } from './scene.js';
+import { makeSound } from './sound.js';
 
 const PING_MS = 10_000;
 const DEAD_MS = 30_000;
-const FRAME_MS = 50; // the tablet is on all day: about 15 frames a second is enough
+const FRAME_MS = 33; // the tablet is on all day: about 20 frames a second is enough
 const HOLD_MS = 700;
 const KEY = 'aquarium.key';
 const RELEASED = 'aquarium.released';
 
-const COLOURS = { swim: '#3fc7b5', float: '#6ea8fe', tap: '#ffb02e', sick: '#9aab3f', quiet: '#7d8da1', unsure: '#c9a96a' };
 const WORDS = { swim: 'working', float: 'your turn', tap: 'needs you', sick: 'sick', quiet: 'gone quiet', unsure: 'still waiting?' };
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('tank');
 const stage = $('stage');
+const backdrop = $('scenery');
 const ctx = canvas.getContext('2d');
 
 // Storage can be refused (private browsing): the page then lasts until reload.
@@ -61,11 +64,22 @@ let connected = false; // this key has been let in
 let failed = false;
 let attempt = 0;
 let retryTimer;
+let before = null; // who was waiting in the last snapshot of this connection
 let cells = [];
+let spots = new Map(); // where each fish is drawn, by id
+let ghosts = []; // fish swimming off
+let lost = false; // the banner is up: nothing drawn may look live
+let looping = false;
+let stopped = 0; // the moment held while nothing moves
 let selected = null; // id of the fish in the panel
 let press = null;
 let held = false; // this touch released a fish, so its click is not a tap
 let wakeLock;
+const calmly = matchMedia('(prefers-reduced-motion: reduce)');
+const sound = makeSound((on) => {
+  $('sound').setAttribute('aria-pressed', String(on));
+  $('sound-text').textContent = on ? 'Sound is on' : 'Sound is off';
+});
 
 function drop() {
   if (!socket) return;
@@ -82,6 +96,7 @@ function retry() {
 function connect() {
   clearTimeout(retryTimer);
   drop();
+  before = null; // a reconnection is not news: its first snapshot never chimes
   if (!key) return;
   const url = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
   try {
@@ -99,9 +114,14 @@ function connect() {
     if (message.type !== 'tank') return;
     offset = message.now - Date.now();
     fish = message.fish;
+    const shown = view(fish, message.now, released);
+    if (startedWaiting(before, shown)) sound.chime();
+    if (before) sendOff(leavers(cells, shown));
+    const settled = before !== null;
+    before = waitsIn(shown);
     connected = true;
     attempt = 0;
-    refresh();
+    refresh(settled);
   };
   socket.onclose = () => {
     socket = null;
@@ -111,143 +131,177 @@ function connect() {
   };
 }
 
-const font = (size, bold) => `${bold ? 700 : 400} ${size}px system-ui, sans-serif`;
+// Condensed letters where the tablet has them: session names are long.
+const FACE = '"sans-serif-condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif';
+const font = (size, bold) => `${bold ? 700 : 400} ${size}px ${FACE}`;
 
-// Where each line of a fish's label goes, worked out once a second, not every frame.
-function prepare({ fish: f, x, y, w, h }, now) {
-  const waiting = f.state === 'needs_you';
-  const size = Math.round(Math.max(14, Math.min(42, h * 0.13, w * 0.09)));
-  const most = h > 150 ? 2 : 1;
-  const lines = [];
-  const add = (text, colour, textSize, bold, maxLines) => {
-    ctx.font = font(textSize, bold);
-    for (const line of wrap(text, w - 16, maxLines, (s) => ctx.measureText(s).width)) {
-      lines.push({ text: line, colour, size: textSize, bold });
-    }
-  };
-  add(f.label || 'session', '#ffffff', size, true, most);
-  if (waiting) {
-    add(f.needs ?? '', '#ffd9a0', size, false, most);
-    // How long it has waited is made smaller rather than cut short.
-    const wait = `${WORDS[f.mood]} · ${duration(now - f.since)}`;
-    let fitted = size;
-    ctx.font = font(fitted, true);
-    while (fitted > 11 && ctx.measureText(wait).width > w - 24) ctx.font = font(--fitted, true);
-    add(wait, COLOURS[f.mood], fitted, true, 1);
-  } else {
-    add(WORDS[f.mood], '#a9c4da', Math.max(13, Math.round(size * 0.8)), false, 1);
+const mayMove = () => !document.hidden && !lost && !calmly.matches;
+const moves = () => mayMove() && cells.length + ghosts.length > 0;
+
+function sendOff(gone) {
+  if (!moves()) return;
+  for (const { fish: f, look: looks } of gone) {
+    const spot = spots.get(f.id);
+    // Out by the nearer side, and in calm colours: it is not asking for anything.
+    const facing = spot.now.x < stage.clientWidth / 2 ? -1 : 1;
+    const size = bodySize({ w: spot.now.length * 2, h: spot.now.length }, { ...f, mood: 'swim' });
+    ghosts.push({ size: { ...size, mood: 'swim', look: looks }, from: spot.now, facing, start: performance.now() });
   }
-  const textHeight = lines.reduce((sum, line) => sum + line.size * 1.2, 0);
-  const phase = [...f.id].reduce((sum, c) => sum + c.charCodeAt(0), 0);
-  return { fish: f, x, y, w, h, waiting, lines, textHeight, phase };
 }
 
-function drawFish(cell, t) {
-  const { fish: f, x, y, w, h, phase } = cell;
-  const { mood } = f;
-  const room = Math.max(12, h - cell.textHeight - 24);
-  const girth = 0.42 * (1 + (0.7 * (f.context ?? 0)) / 100); // fatter as context fills
-  // Short enough to stay inside its room while pulsing or tilted.
-  const length = Math.min(w * 0.5, room * 1.2, (room * 0.8) / girth) * (mood === 'sick' ? 0.75 : 1);
-  let cx = x + w / 2;
-  let cy = y + 8 + room / 2;
-  let facing = 1;
-  let tilt = 0;
-  let scale = 1;
-  if (mood === 'swim') {
-    const range = Math.max(0, w / 2 - length * 0.75);
-    cx += Math.sin(t * 0.6 + phase) * range;
-    facing = Math.cos(t * 0.6 + phase) < 0 ? -1 : 1;
-  } else if (mood === 'float' || mood === 'unsure') {
-    cy += Math.sin(t * 0.8 + phase) * room * 0.05;
-  } else if (mood === 'tap') {
-    scale = 1 + 0.18 * Math.max(0, Math.sin(t * 6));
-  } else if (mood === 'sick') {
-    tilt = 0.4 + Math.sin(t * 0.5) * 0.1;
+// Where a fish and each line of its words go, worked out once a second, not every
+// frame. With `settled`, a fish not seen before swims in from the side.
+function prepare({ fish: f, x, y, w, h }, now, settled) {
+  const waiting = f.state === 'needs_you';
+  const plan = textPlan({ w, h }, waiting);
+  const lines = [];
+  const width = (text) => ctx.measureText(text).width;
+  const add = (text, colour, size, bold, maxLines, breaks = wrap) => {
+    ctx.font = font(size, bold);
+    for (const line of breaks(text, plan.width, maxLines, width)) lines.push({ text: line, colour, size, bold });
+  };
+  const name = f.label || 'session';
+  if (waiting) {
+    const sure = f.mood === 'tap';
+    const needs = f.needs ?? '';
+    const wait = `${sure ? 'needs you for' : 'still waiting?'} ${duration(now - f.since)}`;
+    const fits = (size, bold, text) => {
+      ctx.font = font(size, bold);
+      return width(text) <= plan.width;
+    };
+    const size = roomiest(plan, (s) => fits(s, true, name) && fits(s, false, needs) && fits(s, true, wait));
+    add(name, sure ? '#2b1304' : '#fff3dc', size, true, Math.min(2, plan.most - 2), nameLines);
+    add(needs, sure ? '#5a2a10' : '#e6cfa8', size, false, Math.min(2, plan.most - 1 - lines.length));
+    // How long it has waited is made smaller rather than cut short.
+    let fitted = size;
+    while (fitted > 10 && !fits(fitted, true, wait)) fitted--;
+    add(wait, sure ? '#a82a08' : '#ffcf8a', fitted, true, 1);
+  } else {
+    add(name, '#ffffff', plan.size, true, Math.max(1, plan.most - 1), nameLines);
+    if (plan.most > 1) add(WORDS[f.mood], '#b9dbe0', Math.max(13, Math.round(plan.size * 0.8)), false, 1);
   }
+  const textHeight = lines.reduce((sum, line) => sum + line.size * 1.2, 0);
+  const { body, words } = place({ x, y, w, h }, plan, textHeight);
+  const size = { ...bodySize(body, f), mood: f.mood };
+  const looks = look(f.id);
 
+  // A fish whose place changed glides there from wherever it is.
+  const home = { x: body.x + body.w / 2, y: body.y + body.h / 2, length: size.length };
+  const old = spots.get(f.id);
+  let spot = old;
+  if (!old || Math.abs(old.home.x - home.x) + Math.abs(old.home.y - home.y) + Math.abs(old.home.length - home.length) > 1) {
+    const from = old?.now ?? (settled ? { ...home, x: home.x < stage.clientWidth / 2 ? -size.length : stage.clientWidth + size.length } : null);
+    spot = { home, from: mayMove() ? from : null, start: performance.now(), now: home };
+  }
+  spots.set(f.id, spot);
+  return { fish: f, x, y, w, h, waiting, lines, beside: plan.beside, body, words, size: { ...size, look: looks }, look: looks, spot };
+}
+
+function drawWords({ lines, words, beside }) {
+  ctx.textAlign = beside ? 'left' : 'center';
+  ctx.textBaseline = 'middle';
+  let y = words.y;
+  for (const line of lines) {
+    ctx.font = font(line.size, line.bold);
+    ctx.fillStyle = line.colour;
+    ctx.fillText(line.text, beside ? words.x : words.x + words.w / 2, y + line.size * 0.6);
+    y += line.size * 1.2;
+  }
+}
+
+function drawCalm({ size, spot }, t, ms) {
+  const path = swim(t, size.look.phase, size.range);
+  let at = { ...spot.home, x: spot.home.x + path.x };
+  let { facing } = path;
+  if (spot.from) {
+    const target = at.x;
+    at = glide(spot.from, at, ms - spot.start);
+    if (at.done) spot.from = null;
+    else if (Math.abs(target - spot.from.x) > 20) facing = Math.sign(target - spot.from.x);
+  }
+  spot.now = { x: at.x, y: at.y, length: at.length };
+  sideFish(ctx, { ...size, length: at.length }, { x: at.x, y: at.y, facing }, t);
+}
+
+function drawWaiting(cell, t, still) {
+  const { x, y, w, h, body, size, spot } = cell;
+  const sure = size.mood === 'tap';
+  // Calm fish on their way elsewhere pass behind this cell, never in front.
+  ctx.clearRect(x, y, w, h);
   ctx.save();
-  ctx.globalAlpha = mood === 'quiet' ? 0.45 : mood === 'unsure' ? 0.6 : 1;
-  ctx.translate(cx, cy);
-  ctx.rotate(tilt);
-  ctx.scale(facing * scale, scale);
-  const rx = length / 2;
-  const ry = (length * girth) / 2;
-  ctx.fillStyle = COLOURS[mood];
   ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath(); // the tail, filled apart so the overlap leaves no hole
-  ctx.moveTo(-rx * 0.8, 0);
-  ctx.lineTo(-rx * 1.4, -ry * 0.8);
-  ctx.lineTo(-rx * 1.4, ry * 0.8);
-  ctx.fill();
-  ctx.fillStyle = '#04121f';
-  ctx.beginPath();
-  ctx.arc(rx * 0.55, -ry * 0.2, Math.max(1.5, length * 0.035), 0, Math.PI * 2);
-  ctx.fill();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  pane(ctx, cell, body, sure, still ? 1 : knocking(t));
+  facingFish(ctx, size, spot.home, t, still);
+  drawWords(cell);
   ctx.restore();
+  spot.from = null; // in place at once: a wait is not kept for an entrance
+  spot.now = spot.home;
+}
 
-  ctx.strokeStyle = '#d8efff';
-  ctx.lineWidth = 2;
-  if (mood === 'float') {
-    ctx.beginPath();
-    ctx.arc(cx + length * 0.6, cy - length * 0.2, Math.max(3, length * 0.07), 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (mood === 'tap') {
-    // Rings where its nose meets the glass.
-    const ring = (t * 1.5) % 1;
-    ctx.globalAlpha = 1 - ring;
-    ctx.beginPath();
-    ctx.arc(cx + length * 0.55, cy, 4 + ring * room * 0.4, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  } else if (mood === 'unsure') {
-    ctx.fillStyle = '#ffffff';
-    ctx.font = font(Math.max(16, room * 0.35), true);
-    ctx.fillText('?', cx + length * 0.7, cy);
+const LEAVE_MS = 2600;
+
+function drawGhosts(t, ms) {
+  ghosts = ghosts.filter((g) => ms - g.start < LEAVE_MS);
+  for (const { size, from, facing, start } of ghosts) {
+    const p = (ms - start) / LEAVE_MS;
+    const x = from.x + facing * p * p * (stage.clientWidth / 2 + from.length);
+    sideFish(ctx, size, { x, y: from.y - p * 30, facing, alpha: 1 - p }, t);
   }
 }
 
 function draw() {
+  if (document.hidden) return;
+  const still = !moves();
+  const ms = performance.now();
+  if (!still) stopped = ms;
+  const t = stopped / 1000;
   const dpr = canvas.width / (stage.clientWidth || 1);
-  const t = $('banner').hidden ? performance.now() / 1000 : 0; // stale fish do not move
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, stage.clientWidth, stage.clientHeight);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const cell of cells) {
-    const { x, y, w, h } = cell;
-    ctx.save();
-    // Nothing a fish or its label does can reach into another's cell.
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    if (cell.waiting) {
-      const sure = cell.fish.mood === 'tap';
-      ctx.fillStyle = sure ? 'rgba(255, 90, 60, 0.22)' : 'rgba(201, 169, 106, 0.1)';
-      ctx.strokeStyle = sure ? '#ff6a4d' : '#8d7a55';
-      ctx.lineWidth = sure ? 4 + 2 * Math.sin(t * 6) : 2;
-      ctx.beginPath();
-      ctx.roundRect(x + 5, y + 5, w - 10, h - 10, 16);
-      ctx.fill();
-      ctx.stroke();
-    }
-    drawFish(cell, t);
-    let ty = y + h - cell.textHeight - 14;
-    for (const line of cell.lines) {
-      ctx.font = font(line.size, line.bold);
-      ctx.fillStyle = line.colour;
-      ctx.fillText(line.text, x + w / 2, ty + line.size * 0.6);
-      ty += line.size * 1.2;
-    }
-    ctx.restore();
-  }
-  if (!cells.length && connected) {
-    ctx.fillStyle = '#a9c4da';
-    ctx.font = font(32, false);
+  drawGhosts(t, ms);
+  const calm = cells.filter((c) => !c.waiting);
+  for (const cell of calm) drawCalm(cell, t, ms);
+  for (const cell of calm) drawWords(cell);
+  for (const cell of cells) if (cell.waiting) drawWaiting(cell, t, still); // the longest-waiting last
+  if (!cells.length && !ghosts.length && connected) {
+    ctx.fillStyle = '#b9dbe0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = font(36, false);
     ctx.fillText('No sessions right now', stage.clientWidth / 2, stage.clientHeight / 2);
   }
+}
+
+// Draws while something moves; otherwise the once-a-second refresh is enough.
+function animate() {
+  if (looping || !moves()) return;
+  looping = true;
+  const step = () => {
+    draw();
+    if (moves()) setTimeout(() => requestAnimationFrame(step), FRAME_MS);
+    else looping = false;
+  };
+  requestAnimationFrame(step);
+}
+
+function fit(target, element) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.round(element.clientWidth * dpr);
+  const height = Math.round(element.clientHeight * dpr);
+  if (target.width === width && target.height === height) return false;
+  target.width = width;
+  target.height = height;
+  return true;
+}
+
+function drawBackdrop() {
+  if (!fit(backdrop, document.body)) return;
+  const water = backdrop.getContext('2d');
+  const { clientWidth: w, clientHeight: h } = document.body;
+  water.setTransform(backdrop.width / (w || 1), 0, 0, backdrop.height / (h || 1), 0, 0);
+  scenery(water, w, h, $('bed').offsetHeight);
 }
 
 function showPanel(shown, now) {
@@ -272,28 +326,25 @@ function showPanel(shown, now) {
 }
 
 // Brings everything but the movement up to date.
-function refresh() {
+function refresh(settled = false) {
   const now = Date.now() + offset;
   const text = notice({ hasKey: Boolean(key), connected, failed, quietMs: Date.now() - lastHeard });
   // Written only on a change, so a screen reader is not told every second.
   if ($('banner').textContent !== (text ?? '')) $('banner').textContent = text ?? '';
   $('banner').hidden = !text;
-  canvas.classList.toggle('lost', Boolean(text));
+  lost = Boolean(text);
+  document.body.classList.toggle('lost', lost);
   const shown = view(fish, now, released);
   showPanel(shown, now);
   // The banner and panel take their room from the tank, so measure after them.
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const width = Math.round(stage.clientWidth * dpr);
-  const height = Math.round(stage.clientHeight * dpr);
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  cells = layout(shown, stage.clientWidth, stage.clientHeight).map((cell) => prepare(cell, now));
+  fit(canvas, stage);
+  drawBackdrop();
+  cells = layout(shown, stage.clientWidth, stage.clientHeight).map((cell) => prepare(cell, now, settled));
+  const here = new Set(cells.map((c) => c.fish.id));
+  spots = new Map([...spots].filter(([id]) => here.has(id)));
+  if (!mayMove()) ghosts = [];
   draw();
-}
-
-function frame() {
-  draw();
-  setTimeout(() => requestAnimationFrame(frame), FRAME_MS);
+  animate();
 }
 
 async function keepAwake() {
@@ -315,6 +366,7 @@ function hold(id) {
   if (f?.mood !== 'unsure') return;
   endPress();
   held = true;
+  sendOff(cells.filter((cell) => cell.fish.id === id));
   released[id] = f.seen;
   store.set(RELEASED, JSON.stringify(released));
   refresh();
@@ -347,6 +399,29 @@ $('close').addEventListener('click', () => {
   refresh();
 });
 
+$('sound').addEventListener('click', () => {
+  keepAwake();
+  sound.toggle();
+});
+
+// Opened from the home screen the page already fills the screen, by its manifest.
+const filled = matchMedia('(display-mode: fullscreen)');
+function showFullscreen() {
+  const on = Boolean(document.fullscreenElement);
+  $('full').hidden = !document.fullscreenEnabled || (filled.matches && !on);
+  $('full').textContent = on ? 'Leave full screen' : 'Full screen';
+}
+$('full').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch {} // refused: the button still says what it would do
+  keepAwake();
+});
+document.addEventListener('fullscreenchange', showFullscreen);
+filled.addEventListener('change', showFullscreen);
+calmly.addEventListener('change', () => refresh());
+
 window.addEventListener('hashchange', () => {
   const linked = takeKey();
   if (!linked) return;
@@ -367,7 +442,9 @@ document.addEventListener('visibilitychange', () => {
   refresh();
 });
 
-new ResizeObserver(refresh).observe(stage);
+const resized = new ResizeObserver(() => refresh());
+resized.observe(stage);
+resized.observe(document.body);
 
 setInterval(() => {
   if (socket?.readyState === WebSocket.OPEN) socket.send('ping');
@@ -385,5 +462,5 @@ setInterval(() => {
 
 connect();
 refresh();
+showFullscreen();
 keepAwake();
-frame();
