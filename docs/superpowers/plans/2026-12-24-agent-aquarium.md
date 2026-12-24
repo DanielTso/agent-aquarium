@@ -6,7 +6,7 @@
 
 **Architecture:** An account-level plugin reports small state events from hooks to a Cloudflare Worker with one Durable Object. The same Worker serves the tank page and pushes snapshots to it over a WebSocket.
 
-**Tech Stack:** Node (plain ES modules, `node --test`) and `curl` for the hook; TypeScript, Wrangler and Vitest with `@cloudflare/vitest-pool-workers` for the relay; plain Canvas 2D for the page. Use current package versions and commit the lockfile.
+**Tech Stack:** Node (plain ES modules, `node --test`) and `curl` for the hook; TypeScript, Wrangler and Vitest with `@cloudflare/vitest-plugin` (the renamed successor of vitest-pool-workers) for the relay; plain Canvas 2D for the page. Use current package versions and commit the lockfile.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-agent-aquarium-design.md`
 
