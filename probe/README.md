@@ -4,9 +4,10 @@ A temporary Claude Code plugin. It finds out which signals ("hook events") Claud
 in each place you run it, before the real aquarium is built.
 
 Each time something happens it adds one line to a file called `aquarium-probe.jsonl` in that
-computer's temporary folder. A line holds the time, the event's name, the names of its fields,
-the tool's name, and a few counts and settings. It never holds your prompts, commands, answers
-or file contents, and it sends nothing anywhere.
+computer's temporary folder. A line holds the time, the first 8 characters of the session's id,
+the event's name, the names of its fields, the tool's name, whether something was interrupted,
+the short name of an error, and a few counts and settings. It never holds your prompts,
+commands, answers or file contents, and it sends nothing anywhere.
 
 ## Before you start
 
@@ -23,7 +24,9 @@ or file contents, and it sends nothing anywhere.
 1. Make a `.zip` of this `probe` folder (or ask Claude to make it for you).
 2. Open <https://claude.ai/customize/plugins>.
 3. Select **Add** (or **New**), then **Upload plugin**, choose the zip and select **Upload**.
-4. Close other Claude Code sessions on your PC, so they do not write into the same file.
+4. Close other Claude Code sessions on your PC if you can. They write into the same file.
+   Each line shows which session it came from, so they can be told apart, but a shorter file
+   is easier to read.
 
 ## Run the test in each place
 
@@ -54,15 +57,21 @@ come from your choice and which come later.
    Stop button). Count to 10 again.
 5. Type: `Run this in the background and end your reply straight away: node -e "setTimeout(()=>{}, 60000)"`
    Choose **Yes**, then wait 2 minutes.
-6. **Cloud only:** print the log now (see below), before you end the session.
-7. End the session:
+6. Type: `Use a subagent to run this exact command, and wait for it to finish: node -e "setTimeout(()=>{}, 30000)"`
+   (A subagent is a helper that Claude starts for part of a job.) When it asks permission,
+   count to 10, then choose plain **Yes**. Wait until Claude has finished.
+7. **Cloud only, something to try (untested):** type `/clear`. It empties the conversation. If
+   it works there, the log may gain a `SessionEnd` line that you can see when you print it. If
+   `/clear` is not offered or does nothing, carry on and write that down.
+8. **Cloud only:** print the log now (see below), before you end the session.
+9. End the session:
    - Terminal and WSL: type `/exit`.
    - Desktop app: archive the session in the session list.
    - IDE extension: close the Claude Code tab.
    - Cloud: archive the session.
 
-Write down for each place: did a log file appear, did each permission prompt appear, and did
-Esc work (or did you use Stop).
+Write down for each place: did a log file appear, did each permission prompt appear
+(including the subagent's), and did Esc work (or did you use Stop).
 
 ## Print the log
 
@@ -74,9 +83,9 @@ Copy what each place prints and give it to the Claude session that is building t
 Find the file aquarium-probe.jsonl in the temporary folder (usually /tmp) and print all of it.
 ```
 
-To check for the last signal, you can reopen the archived
-session and ask again. If a line with `SessionEnd` is there, note it. If the file is gone, note
-"cannot tell".
+A `SessionEnd` line from `/clear` does not show what archiving does. To check that, you can
+reopen the archived session and ask again. If a new `SessionEnd` line is there, note it. If the
+file is gone, note "cannot tell".
 
 **Terminal, desktop app, IDE extension.** In PowerShell:
 

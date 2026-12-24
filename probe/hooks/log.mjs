@@ -18,6 +18,11 @@ function shape(value) {
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shape(inner)]));
 }
 
+// Enough of the id to tell parallel sessions apart, not the whole of it.
+function sessionPrefix(id) {
+  return typeof id === 'string' ? id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8) || undefined : undefined;
+}
+
 function lastUsageKeys(path) {
   let lines;
   try {
@@ -39,6 +44,7 @@ function lastUsageKeys(path) {
 export function summarise(input, env) {
   return {
     time: new Date().toISOString(),
+    session: sessionPrefix(input.session_id),
     event: token(input.hook_event_name),
     fields: Object.keys(input),
     tool: token(input.tool_name),
@@ -46,6 +52,8 @@ export function summarise(input, env) {
     source: token(input.source),
     reason: token(input.reason),
     notification_type: token(input.notification_type),
+    is_interrupt: typeof input.is_interrupt === 'boolean' ? input.is_interrupt : undefined,
+    error: token(input.error),
     backgroundTasks: Array.isArray(input.background_tasks) ? input.background_tasks.length : undefined,
     context_window: input.context_window === undefined ? undefined : shape(input.context_window),
     usageKeys: lastUsageKeys(input.transcript_path),

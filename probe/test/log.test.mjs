@@ -78,6 +78,27 @@ test('free text in a normally short field is not copied', () => {
   assert.equal(out.reason, '(not copied)');
 });
 
+test('summary tells sessions apart by a short safe prefix of the id', () => {
+  assert.equal(summarise({ session_id: '0f8c2a91-77aa-4c1e-9d2b-000000000000' }, {}).session, '0f8c2a91');
+  assert.equal(summarise({ session_id: 's 1/../2' }, {}).session, 's12');
+  for (const session_id of [undefined, 42, '', '../..']) {
+    assert.equal(summarise({ session_id }, {}).session, undefined);
+  }
+});
+
+test('summary records whether a failure was an interrupt, and a named error only', () => {
+  const api = summarise({ hook_event_name: 'StopFailure', error: 'rate_limit' }, {});
+  assert.equal(api.error, 'rate_limit');
+  assert.equal(api.is_interrupt, undefined);
+  const tool = summarise({ hook_event_name: 'PostToolUseFailure', is_interrupt: true,
+    error: 'command said hunter2' }, {});
+  assert.equal(tool.is_interrupt, true);
+  assert.equal(tool.error, '(not copied)');
+  assert.ok(!JSON.stringify(tool).includes('hunter2'));
+  assert.equal(summarise({ is_interrupt: false }, {}).is_interrupt, false);
+  assert.equal(summarise({ is_interrupt: 'hunter2' }, {}).is_interrupt, undefined);
+});
+
 test('usage key names come from the last transcript entry that has them', (t) => {
   const dir = scratch(t);
   const transcript = join(dir, 't.jsonl');
