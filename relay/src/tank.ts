@@ -14,8 +14,21 @@ const MAX_CLIENTS = 1000;
 
 // An open prompt. `at` is the sender's clock.
 type Wait = { at: number; tool?: string; agent?: string; needs?: string };
-// changedAt is the sender's `at` of the report that last changed the state.
-type Row = { fish: Fish; changedAt: number; waits: Wait[] };
+// Sender `at`s: of the report that last changed the state, and of the latest
+// reports that ended every wait and main-agent waits.
+type Row = { fish: Fish; changedAt: number; endedAll: number; endedMain: number; waits: Wait[] };
+
+const endsAll = ({ state }: Report) => state === 'your_turn' || state === 'gone';
+// An API error, or a new prompt.
+const endsMain = ({ state, tool, agent }: Report) =>
+  state === 'sick' || (state === 'working' && tool === undefined && agent === undefined);
+
+// A prompt is stale only if its own wait was ended after it was raised: dropping
+// one because something else finished would show a waiting session as calm.
+function isStale(prev: Row, report: Report): boolean {
+  if (report.state !== 'needs_you') return report.at < prev.changedAt;
+  return report.at < prev.endedAll || (report.agent === undefined && report.at < prev.endedMain);
+}
 
 function waitsAfter(waits: Wait[], report: Report): Wait[] {
   const { state, at, tool, agent, needs } = report;
@@ -26,7 +39,7 @@ function waitsAfter(waits: Wait[], report: Report): Wait[] {
   }
   // A report cannot answer a prompt raised after it was sent.
   const answerable = (w: Wait) => w.at <= at;
-  if (state === 'sick' || (state === 'working' && tool === undefined && agent === undefined)) {
+  if (endsMain(report)) {
     return waits.filter((w) => w.agent !== undefined || !answerable(w));
   }
   if (state === 'working') {
@@ -52,7 +65,16 @@ export class Tank extends DurableObject<Cloudflare.Env> {
     const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM fish WHERE id = ?', report.id).toArray()[0];
     let prev: Row | undefined = row && JSON.parse(row.data);
     if (prev?.fish.state === 'gone' && now - prev.fish.seen > TOMBSTONE_MS) prev = undefined;
-    if (prev && report.at < prev.changedAt) return;
+    const endedAll = Math.max(prev?.endedAll ?? 0, endsAll(report) ? report.at : 0);
+    const endedMain = Math.max(prev?.endedMain ?? 0, endsMain(report) ? report.at : 0);
+    if (prev && isStale(prev, report)) {
+      // Too old to change the fish, but the waits it ended are still over.
+      if (endedAll !== prev.endedAll || endedMain !== prev.endedMain) {
+        const data = JSON.stringify({ ...prev, endedAll, endedMain });
+        this.ctx.storage.sql.exec('UPDATE fish SET data = ? WHERE id = ?', data, report.id);
+      }
+      return;
+    }
 
     const waits = waitsAfter(prev?.waits ?? [], report);
     const state: State = waits.length ? 'needs_you' : report.state;
@@ -75,7 +97,7 @@ export class Tank extends DurableObject<Cloudflare.Env> {
       since: same ? prev!.fish.since : now,
       seen: now,
     };
-    const next: Row = { fish, changedAt: same ? prev!.changedAt : report.at, waits };
+    const next: Row = { fish, changedAt: same ? prev!.changedAt : report.at, endedAll, endedMain, waits };
 
     this.ctx.storage.sql.exec(
       'INSERT INTO fish (id, state, seen, data) VALUES (?, ?, ?, ?) ' +

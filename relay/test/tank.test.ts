@@ -143,6 +143,41 @@ describe('waits', () => {
     }));
 });
 
+describe('a prompt that arrives late', () => {
+  test('is kept when another tool finished after it was sent', () =>
+    withTank((tank) => {
+      // A is open. B is raised at 4, A's tool finishes at 5, and that report
+      // overtakes B's on the way here.
+      feed(tank, [asks({ at: 1 }), { at: 5, tool: 'Bash' }, asks({ at: 4, tool: 'Edit', needs: 'Edit: app.ts' })]);
+      expect(only(tank)).toMatchObject({ state: 'needs_you', needs: 'Edit: app.ts', since: 102 });
+      feed(tank, [{ at: 6, tool: 'Edit' }], 200);
+      expect(only(tank).state).toBe('working');
+    }));
+
+  test.each([
+    ['your_turn', { state: 'your_turn' }, true],
+    ['gone', { state: 'gone' }, true],
+    ['a new prompt', { state: 'working' }, false],
+    ['sick', { state: 'sick' }, false],
+  ] as const)('%s sent after it makes it stale if it ends that wait', (_name, ender, endsSubagentWaits) =>
+    withTank((tank) => {
+      feed(tank, [
+        { ...ender, id: 'main', at: 5 },
+        asks({ id: 'main', at: 4 }),
+        { ...ender, id: 'sub', at: 5 },
+        asks({ id: 'sub', at: 4, agent: 'sub1' }),
+      ]);
+      const waiting = tank.list().filter((f) => f.state === 'needs_you');
+      expect(waiting.map((f) => f.id)).toEqual(endsSubagentWaits ? [] : ['sub']);
+    }));
+
+  test('an ending report counts even if it was itself too old to change the fish', () =>
+    withTank((tank) => {
+      feed(tank, [{ at: 5, tool: 'Read' }, { state: 'your_turn', at: 3 }, asks({ at: 2 })]);
+      expect(only(tank)).toMatchObject({ state: 'working', seen: 100 });
+    }));
+});
+
 describe('what a fish remembers', () => {
   test('title and context are kept when a later report omits them', () =>
     withTank((tank) => {
