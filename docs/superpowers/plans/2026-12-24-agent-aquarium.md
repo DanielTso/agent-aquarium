@@ -65,6 +65,12 @@ These refine the tasks below and win over them where they differ. Include the on
   and each matching completion removes one. The fish stays `needs_you` while any remain, showing the oldest's line.
   In the plugin every `needs_you` report and every completion of an awaited tool is sent, never throttled.
 
+- R13 (Task 4): a `needs_you` report is ignored as stale only if something that ends its wait was sent after it:
+  `your_turn` or `gone`, or, for a main-agent wait, a new prompt or an API error. Another tool finishing never does.
+  This narrows R5. A late prompt report may then tap until the turn ends.
+- R14 (Task 3): the plugin cuts fields to the relay's limits before sending (id 128, label 100, title 200, needs 80,
+  tool 200, agent 128); a report over a limit is rejected whole.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
