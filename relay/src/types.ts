@@ -4,6 +4,7 @@ declare global {
   namespace Cloudflare {
     interface Env {
       REPORT_KEY: string;
+      VIEW_KEY: string;
     }
   }
 }

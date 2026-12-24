@@ -62,16 +62,31 @@ function parseReport(body: string): Report | null {
   return { v, id, source, label, title, state: state as State, at, needs, context, tool, agent, cloudRef };
 }
 
+// A browser cannot set headers on a WebSocket, so the page sends the view key as
+// the second subprotocol: `aquarium, <key>`.
+function offeredKey(request: Request): string | null {
+  const [name, key] = (request.headers.get('Sec-WebSocket-Protocol') ?? '').split(',').map((s) => s.trim());
+  return name === 'aquarium' && key !== undefined ? key : null;
+}
+
 const reply = (status: number) => new Response(null, { status });
 
 export default {
   async fetch(request, env): Promise<Response> {
-    if (request.method !== 'POST' || new URL(request.url).pathname !== '/report') return reply(404);
+    const route = `${request.method} ${new URL(request.url).pathname}`;
+    const viewing = route === 'GET /ws';
+    if (!viewing && route !== 'POST /report') return reply(404);
     const tank = env.TANK.getByName('tank');
-    // Only bad keys are counted, so a valid key is never refused.
-    if (!(await keyMatches(request.headers.get('X-Aquarium-Key'), env.REPORT_KEY))) {
+    // Each route takes its own key only. Only bad keys are counted, so a valid
+    // key is never refused.
+    const given = viewing ? offeredKey(request) : request.headers.get('X-Aquarium-Key');
+    if (!(await keyMatches(given, viewing ? env.VIEW_KEY : env.REPORT_KEY))) {
       const client = request.headers.get('CF-Connecting-IP') ?? 'unknown';
       return reply((await tank.badKey(client, Date.now())) ? 429 : 401);
+    }
+    if (viewing) {
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return reply(426);
+      return tank.fetch(request);
     }
     const body = await readBody(request, MAX_BODY);
     if (body === null) return reply(413);

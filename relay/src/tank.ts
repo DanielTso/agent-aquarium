@@ -11,6 +11,8 @@ const MAX_LATE_MS = 60_000;
 // Two hooks report each of these, so one prompt arrives twice.
 const ONE_PER_CALLER = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
+const SWEEP_MS = 60 * 60_000;
+
 const BAD_KEY_WINDOW_MS = 60_000;
 const BAD_KEY_LIMIT = 20;
 const MAX_CLIENTS = 1000;
@@ -82,9 +84,36 @@ export class Tank extends DurableObject<Cloudflare.Env> {
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS fish (id TEXT PRIMARY KEY, state TEXT NOT NULL, seen INTEGER NOT NULL, data TEXT NOT NULL)',
     );
+    // Answered by the runtime, so a page's pings never wake the object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    // A failing alarm is retried only so often: put a lost one back.
+    ctx.blockConcurrencyWhile(() => this.arm());
   }
 
-  apply(report: Report, now: number): void {
+  // Reached only through the Worker, which has checked the view key.
+  override fetch(): Response {
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    this.push(Date.now(), [server]);
+    // The key was offered as a protocol too: it is never sent back.
+    return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'aquarium' } });
+  }
+
+  // Viewers only watch: whatever they send, other than `ping`, is dropped.
+  override webSocketMessage(): void {}
+
+  // Without this answer a viewer that closes is left waiting for one. Its code is
+  // not echoed, as some that arrive here (1005, 1006) cannot be sent.
+  override webSocketClose(socket: WebSocket): void {
+    socket.close(1000);
+  }
+
+  override async alarm(): Promise<void> {
+    this.sweep(Date.now());
+    await this.arm();
+  }
+
+  async apply(report: Report, now: number): Promise<void> {
     const row = this.ctx.storage.sql.exec<{ data: string }>('SELECT data FROM fish WHERE id = ?', report.id).toArray()[0];
     let prev: Row | undefined = row && JSON.parse(row.data);
     if (prev?.fish.state === 'gone' && now - prev.fish.seen > TOMBSTONE_MS) prev = undefined;
@@ -132,6 +161,9 @@ export class Tank extends DurableObject<Cloudflare.Env> {
       JSON.stringify(next),
     );
     if (!row) this.evict();
+    // A session that had already left, or was never here, changes nothing shown.
+    if (state !== 'gone' || (prev && prev.fish.state !== 'gone')) this.push(now);
+    await this.arm();
   }
 
   list(): Fish[] {
@@ -144,11 +176,14 @@ export class Tank extends DurableObject<Cloudflare.Env> {
   // Drops expired tombstones and fish unheard from for 12 hours. A waiting fish
   // is never removed by time.
   sweep(now: number): void {
-    this.ctx.storage.sql.exec(
-      "DELETE FROM fish WHERE (state = 'gone' AND seen < ?) OR (state != 'needs_you' AND seen < ?)",
-      now - TOMBSTONE_MS,
-      now - STALE_MS,
-    );
+    const removed = this.ctx.storage.sql
+      .exec<{ state: State }>(
+        "DELETE FROM fish WHERE (state = 'gone' AND seen < ?) OR (state != 'needs_you' AND seen < ?) RETURNING state",
+        now - TOMBSTONE_MS,
+        now - STALE_MS,
+      )
+      .toArray();
+    if (removed.some(({ state }) => state !== 'gone')) this.push(now);
   }
 
   // Counts a bad-key request and says whether to slow this client down.
@@ -161,6 +196,29 @@ export class Tank extends DurableObject<Cloudflare.Env> {
       this.badKeys.set(client, entry);
     }
     return ++entry.count > BAD_KEY_LIMIT;
+  }
+
+  // Sends the current snapshot, stamped with the relay's clock.
+  private push(now: number, sockets: WebSocket[] = this.ctx.getWebSockets()): void {
+    if (!sockets.length) return;
+    const message = JSON.stringify({ type: 'tank', now, fish: this.list() });
+    for (const socket of sockets) {
+      try {
+        socket.send(message);
+      } catch {
+        // Closed or broken: it must not stop the others, or fail a report.
+      }
+    }
+  }
+
+  // Sees that an alarm is due while there is anything to sweep. One already set
+  // is left alone, so that frequent reports cannot put it off.
+  private async arm(): Promise<void> {
+    if (!this.ctx.storage.sql.exec('SELECT 1 FROM fish LIMIT 1').toArray().length) return;
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      // Real time, not the `now` a caller passed in: this is when to wake.
+      await this.ctx.storage.setAlarm(Date.now() + SWEEP_MS);
+    }
   }
 
   // Tombstones go first and waiting fish last; within each, the longest unheard from.

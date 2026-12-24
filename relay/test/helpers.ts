@@ -4,7 +4,7 @@ import type { Tank } from '../src/tank';
 import type { Fish, Report } from '../src/types';
 
 export const REPORT_KEY = env.REPORT_KEY;
-export const VIEW_KEY = (env as unknown as { VIEW_KEY: string }).VIEW_KEY;
+export const VIEW_KEY = env.VIEW_KEY;
 
 export const base = (x: Partial<Report> = {}): Report => ({
   v: 1,
