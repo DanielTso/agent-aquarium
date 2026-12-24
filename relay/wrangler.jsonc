@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
   "send_metrics": false,
+  // The tank page. These two paths always reach the Worker, whatever files exist.
+  "assets": { "directory": "./public", "run_worker_first": ["/report", "/ws"] },
   "durable_objects": {
     "bindings": [{ "name": "TANK", "class_name": "Tank" }]
   },

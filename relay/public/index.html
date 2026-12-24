@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The view key is stored by this page: nothing from elsewhere may run or be sent to. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Agent Aquarium</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: linear-gradient(#0d4068, #031320);
+    color: #eef6ff;
+    font: 20px/1.35 system-ui, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #banner { padding: 14px 20px; background: #ffb02e; color: #1b1200; font-size: 30px; font-weight: 700; text-align: center; }
+  main { flex: 1; min-height: 0; display: flex; }
+  #stage { flex: 1; min-width: 0; min-height: 0; position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  canvas.lost { filter: grayscale(1) brightness(.55); }
+  /* Beside the tank, never over it: a waiting fish cannot end up underneath. */
+  aside { width: min(360px, 42vw); padding: 16px 20px; overflow-y: auto; background: #08243b; border-left: 2px solid #2a5a80; overflow-wrap: anywhere; }
+  @media (orientation: portrait) {
+    main { flex-direction: column; }
+    aside { width: auto; max-height: 45%; border-left: 0; border-top: 2px solid #2a5a80; }
+  }
+  h1 { font-size: 30px; margin: 12px 0 4px; }
+  p { margin: 8px 0; }
+  #p-state { font-size: 24px; font-weight: 700; }
+  #p-needs { color: #ffd9a0; }
+  #p-hint, #p-news { color: #a9c4da; }
+  button, a {
+    display: block;
+    width: 100%;
+    min-height: 56px;
+    padding: 14px;
+    border: 0;
+    border-radius: 12px;
+    font: inherit;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+  }
+  button { background: #1c4769; color: #eef6ff; }
+  a { margin-top: 16px; background: #7fd4ff; color: #04243a; }
+</style>
+</head>
+<body>
+  <div id="banner" role="alert" hidden></div>
+  <main>
+    <div id="stage"><canvas id="tank"></canvas></div>
+    <aside id="panel" hidden>
+      <button id="close" type="button">Close</button>
+      <h1 id="p-label"></h1>
+      <p id="p-title"></p>
+      <p id="p-state"></p>
+      <p id="p-needs"></p>
+      <p id="p-context"></p>
+      <p id="p-news"></p>
+      <p id="p-hint">Hold the fish to release it from the tank.</p>
+      <a id="p-link" target="_blank" rel="noopener noreferrer">Open on claude.ai</a>
+    </aside>
+  </main>
+  <script type="module" src="tank.js"></script>
+</body>
+</html>
