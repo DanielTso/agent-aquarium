@@ -82,6 +82,12 @@ These refine the tasks below and win over them where they differ. Include the on
   puts `needs` on a completion report only when the completed call's input matches one. So `git status` cannot
   clear a waiting `git push`, and nothing new leaves the session. If the state cannot be read, send no `needs`.
 
+- R18 (Task 2): a `UserPromptSubmit` whose `prompt` starts with `<task-notification>`, `<agent-message` or
+  `[SYSTEM NOTIFICATION` is not the person. Report `working` with `tool: 'notification'`, which ends no wait.
+- R19 (Task 2): with `CLAUDE_CODE_REMOTE` set and no `CLAUDE_CODE_REMOTE_SESSION_ID`, return `null`.
+- R20 (Tasks 2, 3): R17's input matching does not apply to `AskUserQuestion` and `ExitPlanMode`. Their completions
+  always carry their fixed line, because their input can change once answered and they have one wait per agent.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
