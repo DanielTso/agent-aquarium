@@ -58,6 +58,8 @@ These refine the tasks below and win over them where they differ. Include the on
 - R9 (all tasks): Node 22 does not accept a test folder; run `node --test "<folder>/*.test.mjs"`.
 - R10 (Task 1): cloud sessions offer only Accept edits, Plan and Auto, so Step 6 cannot assume a prompt appears there.
   The probe README says how to try to force one, and "no prompt appeared" is recorded as its own result.
+- R11 (Task 7): the repository is public. Do not commit the deployed relay address: `plugin/config.json` keeps
+  `"relayUrl": ""` in git, and the address is filled in only in the copy saved to the owner's account.
 
 ## File Structure
 
