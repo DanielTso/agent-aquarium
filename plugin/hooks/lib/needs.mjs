@@ -24,7 +24,8 @@ function programName(toolName, command) {
   // PowerShell has no `NAME=value program` form, so there is nothing to skip.
   const skip = (word) => word === '' || (toolName === 'Bash' && ASSIGNMENT.test(word));
   const word = command.split(BLANKS).find((w) => !skip(w));
-  if (word === undefined || !PROGRAM_PATH.test(word)) return undefined;
+  // A URL's last segment is not a program name, and can be a token.
+  if (word === undefined || word.includes('://') || !PROGRAM_PATH.test(word)) return undefined;
   const name = word.slice(word.lastIndexOf('/') + 1);
   return PROGRAM.test(name) ? name : undefined;
 }

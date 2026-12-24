@@ -4,7 +4,15 @@ import { needsLine } from './needs.mjs';
 
 const ASKS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 // Turns the harness starts itself, such as a subagent reporting back.
-const HARNESS_TAGS = ['<task-notification>', '<agent-message', '[SYSTEM NOTIFICATION'];
+const HARNESS_TAGS = [
+  '<task-notification>',
+  '<agent-message',
+  '[SYSTEM NOTIFICATION',
+  '<wake',
+  '<webhook-payload',
+  '<child-session-event',
+  '<cross-session-message',
+];
 
 const text = (value) => (typeof value === 'string' && value !== '' ? value : undefined);
 

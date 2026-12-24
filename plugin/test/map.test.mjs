@@ -55,12 +55,21 @@ test('a completion carries the same line as its prompt', () => {
     ['Bash', { command: 'git push' }],
     ['Read', { file_path: '/a/b' }],
     ['mcp__github__create_issue', {}],
-    ['AskUserQuestion', { questions: [] }],
-    ['ExitPlanMode', { plan: 'x' }],
   ]) {
     const extra = { tool_name: tool, tool_input: input };
     for (const e of ['PostToolUse', 'PostToolUseFailure'])
       assert.equal(ev(e, extra).needs, ev('PermissionRequest', extra).needs);
+  }
+});
+// Answering changes the input, so these two lines must not depend on it (R20).
+test('an answered question or plan carries the same line, though its input differs', () => {
+  for (const [tool, line, asked, answered] of [
+    ['AskUserQuestion', 'has a question', { questions: ['a'] }, { questions: ['a'], answers: { a: 'hunter2' } }],
+    ['ExitPlanMode', 'plan to approve', { plan: 'a' }, { plan: 'hunter2', filePath: '/a/hunter2.md' }],
+  ]) {
+    assert.equal(ev('PermissionRequest', { tool_name: tool, tool_input: asked }).needs, line);
+    for (const e of ['PostToolUse', 'PostToolUseFailure'])
+      assert.equal(ev(e, { tool_name: tool, tool_input: answered }).needs, line);
   }
 });
 test('questions and plans carry no text', () => {
@@ -86,7 +95,15 @@ test('a prompt with no usable tool name still needs you', () => {
 });
 
 test('a harness prompt is not the person', () => {
-  for (const prompt of ['<task-notification>\nhunter2', '<agent-message from="x">hunter2', '[SYSTEM NOTIFICATION - hunter2']) {
+  for (const prompt of [
+    '<task-notification>\nhunter2',
+    '<agent-message from="x">hunter2',
+    '[SYSTEM NOTIFICATION - hunter2',
+    '<wake reason="external-event">hunter2',
+    '<webhook-payload>hunter2',
+    '<child-session-event>hunter2',
+    '<cross-session-message from="x">hunter2',
+  ]) {
     const r = ev('UserPromptSubmit', { prompt });
     assert.equal(r.state, 'working');
     assert.equal(r.tool, 'notification');

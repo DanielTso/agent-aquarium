@@ -45,6 +45,8 @@ test('shell: a program name that is not plain gives the tool only', () => {
   assert.equal(sh('x'.repeat(33) + ' hunter2'), 'Bash');
   assert.equal(sh('x'.repeat(32) + ' hunter2'), 'Bash: ' + 'x'.repeat(32));
   assert.equal(sh('https://user:hunter2@example.com'), 'Bash');
+  assert.equal(sh('https://example.com/reset/hunter2'), 'Bash');
+  assert.equal(sh('TOKEN=x file:///a/hunter2'), 'Bash');
   assert.equal(sh('# hunter2\ncurl'), 'Bash');
   assert.equal(sh('/usr/bin/ hunter2'), 'Bash');
 });
