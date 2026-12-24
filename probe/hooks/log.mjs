@@ -73,6 +73,9 @@ export function summarise(input, env) {
     remote: Boolean(env.CLAUDE_CODE_REMOTE),
     remoteSessionId: Boolean(env.CLAUDE_CODE_REMOTE_SESSION_ID),
     platform: process.platform,
+    promptMarker: typeof input.prompt === 'string'
+      ? /^\s*(?:<([a-z-]{1,40})[\s>]|\[([A-Z][A-Z -]{2,40}))/.exec(input.prompt)?.slice(1).find(Boolean) ?? 'none'
+      : undefined,
     entrypoint: env.CLAUDE_CODE_ENTRYPOINT,
   };
 }
