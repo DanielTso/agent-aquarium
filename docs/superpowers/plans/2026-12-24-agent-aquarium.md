@@ -97,6 +97,13 @@ These refine the tasks below and win over them where they differ. Include the on
   `<cross-session-message`. Taking a typed prompt for a harness one only leaves a fish tapping until the turn ends;
   the opposite mistake calms a waiting fish.
 
+- R23 (Task 7): instead of `keys.mjs` alone, the owner runs one script, `scripts/setup.mjs`, on their PC. It installs
+  the relay's packages, signs in to Cloudflare if needed, deploys, makes and stores the two keys, writes
+  `~/.claude/aquarium-key`, and writes a plugin `.zip` with the relay address filled in to their Downloads folder. It
+  prints the report key once and the pairing link with a QR code. Keys and the address never enter git or a chat.
+  Running it again redeploys and rebuilds the zip; keys change only with `--new-keys`. Running it is the owner's yes
+  to deploy.
+
 ## Build Order
 
 Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
