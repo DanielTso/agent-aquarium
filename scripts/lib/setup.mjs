@@ -15,6 +15,7 @@ import { zip } from './zip.mjs';
 const AGAIN = 'node scripts/setup.mjs';
 const STEPS = 5;
 const SECRETS = ['REPORT_KEY', 'VIEW_KEY'];
+const MANIFEST = '.claude-plugin/plugin.json';
 
 export class SetupError extends Error {
   constructor(message, hint, step) {
@@ -79,6 +80,13 @@ function httpsOrigin(text) {
   }
 }
 
+// A pasted address is taken only if it is a relay's: the dashboard is https too,
+// and would be given the plugin's reports and the report key.
+function relayOrigin(text) {
+  const origin = httpsOrigin(text);
+  return origin && new URL(origin).hostname.endsWith('.workers.dev') ? origin : undefined;
+}
+
 // The address in what `wrangler deploy` wrote to its output file.
 function deployedAddress(path) {
   try {
@@ -95,22 +103,34 @@ function deployedAddress(path) {
   }
 }
 
-// The plugin as it goes to the account: what it is made of, without its tests.
-function pluginFiles(plugin, relayUrl) {
+// Claude Code takes a plugin as updated only when its version changes, so every
+// packed copy gets a higher one: the time, in place of the last number.
+function stamped(version, time) {
+  const [major, minor] = version.split('.');
+  return `${major}.${minor}.${Math.floor(time / 1000)}`;
+}
+
+// The plugin as it goes to the account: what it is made of, without its tests,
+// with the relay's address and a new version filled in.
+function pluginFiles(plugin, relayUrl, time) {
   const files = [];
   const add = (name) => files.push({ name, data: readFileSync(join(plugin, name)) });
+  const addJson = (name, change) => {
+    const value = JSON.parse(readFileSync(join(plugin, name), 'utf8'));
+    files.push({ name, data: Buffer.from(`${JSON.stringify({ ...value, ...change(value) }, null, 2)}\n`) });
+  };
   const walk = (folder) => {
     for (const entry of readdirSync(join(plugin, folder), { withFileTypes: true })) {
       if (entry.name.startsWith('.') || /^(thumbs\.db|desktop\.ini)$/i.test(entry.name)) continue;
       const name = `${folder}/${entry.name}`;
       if (entry.isDirectory()) walk(name);
-      else add(name);
+      else if (name !== MANIFEST) add(name);
     }
   };
   walk('.claude-plugin');
   walk('hooks');
-  const config = JSON.parse(readFileSync(join(plugin, 'config.json'), 'utf8'));
-  files.push({ name: 'config.json', data: Buffer.from(`${JSON.stringify({ ...config, relayUrl })}\n`) });
+  addJson(MANIFEST, ({ version }) => ({ version: stamped(version, time) }));
+  addJson('config.json', () => ({ relayUrl }));
   return files;
 }
 
@@ -134,6 +154,7 @@ export async function setup({
   wranglerBin = join(repoDir, 'relay', 'node_modules', 'wrangler', 'bin', 'wrangler.js'),
   log = console.log,
   ask = askOwner,
+  now = Date.now,
   renderQr = (link) =>
     createRequire(join(repoDir, 'relay', 'package.json'))('qrcode').toString(link, { type: 'terminal', small: true }),
 }) {
@@ -198,18 +219,21 @@ export async function setup({
     for (let tries = 0; !address && tries < 3; tries++) {
       const answer = (await ask('Paste the address here and press Enter: ')).trim();
       if (!answer) break;
-      address = httpsOrigin(answer);
-      if (!address) log('That is not an address starting with https://');
+      address = relayOrigin(answer);
+      if (!address) log("That is not your relay's address: it starts with https:// and ends in .workers.dev");
     }
     if (!address) {
-      stop("Setup needs the relay's https:// address.", `Run it again, and paste the address if asked: ${AGAIN}`);
+      stop(
+        "Setup needs the relay's address, ending in .workers.dev.",
+        `Run it again, and paste the address if asked: ${AGAIN}`,
+      );
     }
   }
   const host = new URL(address).host;
 
   begin('packing the plugin.');
   const zipPath = join(home, 'Downloads', 'agent-aquarium-plugin.zip');
-  const packed = zip(pluginFiles(join(repoDir, 'plugin'), address));
+  const packed = zip(pluginFiles(join(repoDir, 'plugin'), address, now()));
   try {
     mkdirSync(dirname(zipPath), { recursive: true });
     writeFileSync(zipPath, packed);

@@ -126,6 +126,23 @@ test('the zip is the plugin with the address filled in and without its tests', a
   assert.equal(JSON.parse(readFileSync(join(repo, 'plugin', 'config.json'), 'utf8')).relayUrl, '');
 });
 
+test('each packed plugin has a higher version than the one before; the repository keeps its own', async () => {
+  const manifest = () => readFileSync(join(repo, 'plugin', '.claude-plugin', 'plugin.json'), 'utf8');
+  const before = manifest();
+  const pc = machine();
+  const packed = async (at) => {
+    await pc.run({ now: () => at });
+    return JSON.parse(unzip(readFileSync(pc.zip)).get('.claude-plugin/plugin.json'));
+  };
+  const first = await packed(1_800_000_000_000);
+  const second = await packed(1_800_000_060_000);
+  assert.deepEqual({ ...first, version: undefined }, { ...JSON.parse(before), version: undefined });
+  assert.equal(JSON.parse(before).version, '0.1.0');
+  assert.equal(first.version, '0.1.1800000000');
+  assert.equal(second.version, '0.1.1800000060');
+  assert.equal(manifest(), before);
+});
+
 test('signs in first when wrangler is not signed in', async () => {
   const pc = machine({ signedIn: false });
   const { error } = await pc.run();
@@ -251,6 +268,21 @@ for (const [name, targets] of [['no result file', null], ['no address', []], ['a
   });
 }
 
+test('a pasted address must be the workers.dev one, not a dashboard or other page', async () => {
+  const pc = machine({ targets: [] });
+  const { error, asked, links, out } = await pc.run({
+    answers: [
+      'https://dash.cloudflare.com/0123/workers/services/view/agent-aquarium',
+      `https://${HOST}.example.com`,
+      `https://${HOST}`,
+    ],
+  });
+  assert.equal(error, undefined);
+  assert.equal(asked.length, 3);
+  assert.match(out, /ends in \.workers\.dev/);
+  assert.ok(links[0].startsWith(`https://${HOST}/#`));
+});
+
 test('stops when no address is pasted', async () => {
   const pc = machine({ targets: [] });
   const { error } = await pc.run();
@@ -287,7 +319,7 @@ test('npm is found as JavaScript, never as npm.cmd', () => {
 });
 
 // The command the owner types, in a copy of the project with a stand-in npm and wrangler.
-function command(args, state, input = '') {
+function command(args, state, input = '', extra = {}) {
   const pc = machine(state);
   const copy = join(pc.home, 'agent-aquarium');
   for (const path of ['scripts', 'plugin', 'relay/package.json', 'relay/wrangler.jsonc']) {
@@ -297,23 +329,26 @@ function command(args, state, input = '') {
   const npmCli = join(cloud, 'bin', 'npm-cli.js');
   mkdirSync(join(cloud, 'bin'));
   writeFileSync(npmCli, `import(${JSON.stringify(new URL('fake-npm-cli.mjs', import.meta.url).href)});\n`);
-  const result = spawnSync(process.execPath, ['scripts/setup.mjs', ...args], {
-    cwd: copy,
-    encoding: 'utf8',
-    input,
-    timeout: 30_000,
-    env: {
-      PATH: process.env.PATH,
-      SystemRoot: process.env.SystemRoot, // Windows cannot start Node without it
-      HOME: pc.home,
-      USERPROFILE: pc.home,
-      npm_execpath: npmCli,
-      FAKE_WRANGLER: fakeWrangler,
-      FAKE_WRANGLER_DIR: cloud,
-      REAL_QRCODE: join(repo, 'relay', 'node_modules', 'qrcode'),
-    },
-  });
-  return { pc, copy, ...result };
+  // Nothing else is inherited, so the suite behaves the same when Claude Code runs it.
+  const run = (args) =>
+    spawnSync(process.execPath, ['scripts/setup.mjs', ...args], {
+      cwd: copy,
+      encoding: 'utf8',
+      input,
+      timeout: 30_000,
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot, // Windows cannot start Node without it
+        HOME: pc.home,
+        USERPROFILE: pc.home,
+        npm_execpath: npmCli,
+        FAKE_WRANGLER: fakeWrangler,
+        FAKE_WRANGLER_DIR: cloud,
+        REAL_QRCODE: join(repo, 'relay', 'node_modules', 'qrcode'),
+        ...extra,
+      },
+    });
+  return { pc, copy, run, ...run(args) };
 }
 
 test('node scripts/setup.mjs runs from a clean clone to the QR code', () => {
@@ -342,6 +377,35 @@ test('the command stops plainly when the terminal closes at the question', () =>
   const { status, stderr } = command([], { targets: [] });
   assert.equal(status, 1);
   assert.match(stderr, /stopped at step 3/i);
+});
+
+test('node scripts/setup.mjs --new-keys replaces both keys', () => {
+  const first = command([]);
+  const old = first.pc.state().secrets;
+  const { status, stderr } = first.run(['--new-keys']);
+  assert.equal(status, 0, stderr);
+  const now = first.pc.state().secrets;
+  assert.notEqual(now.REPORT_KEY, old.REPORT_KEY);
+  assert.notEqual(now.VIEW_KEY, old.VIEW_KEY);
+});
+
+for (const [step, signedIn] of [['login', false], ['deploy', true]]) {
+  test(`the owner sees what "${step}" prints and can type to it`, () => {
+    const { status, stdout, stderr } = command([], { speaks: true, signedIn }, 'typed by the owner\n');
+    assert.equal(status, 0, stderr);
+    assert.ok(stdout.includes(`fake wrangler: ${step} heard "typed by the owner"`), stdout);
+  });
+}
+
+test('inside Claude Code the command stops before doing anything', () => {
+  const { pc, copy, status, stdout, stderr } = command([], {}, '', { CLAUDECODE: '1' });
+  assert.equal(status, 1);
+  assert.match(stderr, /your own PowerShell or terminal window/);
+  assert.match(stderr, /Nothing was changed/);
+  assert.equal(stdout, '');
+  assert.deepEqual(pc.calls(), []);
+  assert.ok(!existsSync(join(copy, 'relay', 'node_modules')));
+  assert.ok(!existsSync(pc.zip) && !existsSync(pc.keyFile));
 });
 
 test('a mistyped option changes nothing', () => {

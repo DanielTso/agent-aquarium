@@ -22,6 +22,14 @@ if (args.includes('--help')) {
 const unknown = args.find((arg) => arg !== '--new-keys');
 if (unknown) fail(`I do not know the option ${unknown}. Nothing was changed.\n\n${USAGE}`);
 
+// Claude Code sets this for what it runs, and keeps what that prints in the chat.
+if (process.env.CLAUDECODE) {
+  fail(`This was started by Claude Code, so your keys and relay address would end up in the chat.
+Nothing was changed.
+What to do: open your own PowerShell or terminal window, go to this folder, and run:
+  node scripts/setup.mjs`);
+}
+
 // Loaded only now: an old Node could not read it.
 const { setup, SetupError } = await import('./lib/setup.mjs');
 console.log('Agent Aquarium setup. It is safe to stop it and run it again.');

@@ -24,6 +24,14 @@ const fail = (message) => {
 
 if (state.fails === command) fail(`fake wrangler: ${command} failed`);
 
+// What an owner at the terminal would see from it, and be able to type to it.
+if (state.speaks && (command === 'login' || command === 'deploy')) {
+  let heard = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) heard += chunk;
+  console.log(`fake wrangler: ${command} heard "${heard.trim()}"`);
+}
+
 if (command === 'whoami --json') {
   if (!state.signedIn) process.exit(1);
   console.log(JSON.stringify({ loggedIn: true }));

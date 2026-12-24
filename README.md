@@ -16,7 +16,9 @@ There are three parts:
 - A Windows PC (Linux and WSL work too)
 - [Node.js](https://nodejs.org), the version marked LTS, 22.19 or newer
 - [Git](https://git-scm.com)
-- A free Cloudflare account (you can create it during setup)
+- A free Cloudflare account. Create it at [dash.cloudflare.com](https://dash.cloudflare.com) and
+  confirm the email they send you **before** you run setup: the sign-in step gives up after about
+  two minutes
 - Your claude.ai account, and the tablet
 
 ## Set it up
@@ -30,7 +32,8 @@ There are three parts:
    cd agent-aquarium
    ```
 
-3. Run the setup:
+3. Run the setup, yourself, in your own window. Do not ask Claude Code to run it: the keys would end
+   up in the chat, and the script refuses.
 
    ```
    node scripts/setup.mjs
@@ -61,7 +64,7 @@ In a WSL window, with your Windows user name in place of `YOUR-NAME`:
 
 ```
 mkdir -p ~/.claude
-cp /mnt/c/Users/YOUR-NAME/.claude/aquarium-key ~/.claude/
+cp "/mnt/c/Users/YOUR-NAME/.claude/aquarium-key" ~/.claude/
 chmod 600 ~/.claude/aquarium-key
 ```
 
@@ -96,18 +99,19 @@ While it is in use, each session with the plugin sends small reports to **your r
 | Session id | the id Claude Code gave the session, and a subagent's id |
 | Where it runs | cloud or PC |
 | Label | the repository's name, or else the folder's name (not its path) |
-| Title | the session's title, if Claude Code provides it. A title can describe what you are working on |
+| Title | the session's own name, if it has one. A name you set with `--name` or `/rename` is your typed text, and is sent as it is; a tool can set one too. Titles Claude Code makes up itself are not sent |
 | State and time | working, needs you, your turn, sick or gone |
 | Tool and "needs" line | the tool's name, plus at most a program or file name: `Bash: git`, `Edit: notes.md`. Questions and plans say only "has a question" or "plan to approve" |
 | Context | how full the session's context window is, in percent |
 | Cloud link | the claude.ai reference of a cloud session, so the tablet can link to it |
 
-**Not sent:** what you type, what Claude writes, command arguments, file contents, folder paths and
-the text of questions.
+**Not sent:** what you type (apart from such a name), what Claude writes, command arguments, file
+contents, folder paths and the text of questions.
 
 - The relay keeps the latest state of each session. It forgets a session that has ended, or one with no
-  news for 12 hours. One that is still waiting for you is kept until it reports again. Releasing such a
-  fish on the tablet only hides it there.
+  news for 12 hours. One that is waiting for you is not forgotten by time: it is kept until a report
+  ends the wait, such as the awaited step finishing or the turn or session ending. If none ever comes,
+  it stays until you delete the relay. Releasing such a fish on the tablet only hides it there.
 - Two keys protect the relay. The **report key** can only add reports. The **view key**, inside the
   pairing link, can only look. Anyone who has the link can watch your tank.
 - The tank page loads nothing from anywhere but your relay.
