@@ -60,6 +60,14 @@ These refine the tasks below and win over them where they differ. Include the on
   The probe README says how to try to force one, and "no prompt appeared" is recorded as its own result.
 - R11 (Task 7): the repository is public. Do not commit the deployed relay address: `plugin/config.json` keeps
   `"relayUrl": ""` in git, and the address is filled in only in the copy saved to the owner's account.
+- R12 (Tasks 3, 4): a session can have several prompts open. The relay keeps a list of open waits: each `needs_you`
+  report adds one (`AskUserQuestion` and `ExitPlanMode` at most one per tool and agent, as two hooks report them),
+  and each matching completion removes one. The fish stays `needs_you` while any remain, showing the oldest's line.
+  In the plugin every `needs_you` report and every completion of an awaited tool is sent, never throttled.
+
+## Build Order
+
+Tasks 4-6 may be built before the probe results, on the owner's "continue". Tasks 2, 3 and 7 wait for them.
 
 ## File Structure
 
