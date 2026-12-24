@@ -2,7 +2,7 @@
 // sent is shown with textContent or drawn as canvas text, never as markup.
 import { facingFish, knocking, pane, scenery, sideFish } from './art.js';
 import { duration, layout, linkFor, notice, retryDelay, view, wrap } from './model.js';
-import { bodySize, glide, leavers, look, nameLines, place, roomiest, startedWaiting, swim, textPlan, waitsIn } from './scene.js';
+import { bodySize, glide, leavers, look, makeChimer, nameLines, place, roomiest, swim, textPlan, waitText } from './scene.js';
 import { makeSound } from './sound.js';
 
 const PING_MS = 10_000;
@@ -64,7 +64,7 @@ let connected = false; // this key has been let in
 let failed = false;
 let attempt = 0;
 let retryTimer;
-let before = null; // who was waiting in the last snapshot of this connection
+let current = false; // this connection has sent a snapshot
 let cells = [];
 let spots = new Map(); // where each fish is drawn, by id
 let ghosts = []; // fish swimming off
@@ -80,6 +80,8 @@ const sound = makeSound((on) => {
   $('sound').setAttribute('aria-pressed', String(on));
   $('sound-text').textContent = on ? 'Sound is on' : 'Sound is off';
 });
+const newChimer = () => makeChimer(() => sound.chime());
+let chimer = newChimer();
 
 function drop() {
   if (!socket) return;
@@ -96,7 +98,7 @@ function retry() {
 function connect() {
   clearTimeout(retryTimer);
   drop();
-  before = null; // a reconnection is not news: its first snapshot never chimes
+  current = false;
   if (!key) return;
   const url = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
   try {
@@ -115,10 +117,11 @@ function connect() {
     offset = message.now - Date.now();
     fish = message.fish;
     const shown = view(fish, message.now, released);
-    if (startedWaiting(before, shown)) sound.chime();
-    if (before) sendOff(leavers(cells, shown));
-    const settled = before !== null;
-    before = waitsIn(shown);
+    chimer.seen(shown);
+    // Only what is seen to happen is shown happening: fish coming and going.
+    const settled = current;
+    if (settled) sendOff(leavers(cells, shown));
+    current = true;
     connected = true;
     attempt = 0;
     refresh(settled);
@@ -164,18 +167,16 @@ function prepare({ fish: f, x, y, w, h }, now, settled) {
   if (waiting) {
     const sure = f.mood === 'tap';
     const needs = f.needs ?? '';
-    const wait = `${sure ? 'needs you for' : 'still waiting?'} ${duration(now - f.since)}`;
+    const time = duration(now - f.since);
     const fits = (size, bold, text) => {
       ctx.font = font(size, bold);
       return width(text) <= plan.width;
     };
-    const size = roomiest(plan, (s) => fits(s, true, name) && fits(s, false, needs) && fits(s, true, wait));
+    const size = roomiest(plan, (s) => fits(s, true, name) && fits(s, false, needs) && fits(s, true, `needs you for ${time}`));
     add(name, sure ? '#2b1304' : '#fff3dc', size, true, Math.min(2, plan.most - 2), nameLines);
     add(needs, sure ? '#5a2a10' : '#e6cfa8', size, false, Math.min(2, plan.most - 1 - lines.length));
-    // How long it has waited is made smaller rather than cut short.
-    let fitted = size;
-    while (fitted > 10 && !fits(fitted, true, wait)) fitted--;
-    add(wait, sure ? '#a82a08' : '#ffcf8a', fitted, true, 1);
+    const wait = waitText(f.mood, time, size, (s, text) => fits(s, true, text));
+    lines.push({ ...wait, colour: sure ? '#a82a08' : '#ffcf8a', bold: true });
   } else {
     add(name, '#ffffff', plan.size, true, Math.max(1, plan.most - 1), nameLines);
     if (plan.most > 1) add(WORDS[f.mood], '#b9dbe0', Math.max(13, Math.round(plan.size * 0.8)), false, 1);
@@ -426,6 +427,7 @@ window.addEventListener('hashchange', () => {
   const linked = takeKey();
   if (!linked) return;
   key = linked;
+  chimer = newChimer(); // another tank, perhaps: as after a page load
   connected = failed = false;
   attempt = 0;
   lastHeard = Date.now();

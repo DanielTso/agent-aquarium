@@ -2,61 +2,59 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { layout, view } from '../public/model.js';
-import { bodySize, glide, leavers, look, nameLines, place, roomiest, startedWaiting, swim, textPlan, waitsIn } from '../public/scene.js';
+import { bodySize, glide, leavers, look, makeChimer, nameLines, place, roomiest, swim, textPlan, waitText } from '../public/scene.js';
 
 const MIN = 60_000;
 const NOW = 1_000_000_000;
 const fish = (id, x = {}) => ({ v: 1, id, source: 'cloud', label: id, state: 'working', at: 1, since: NOW, seen: NOW, ...x });
 const waiting = (id, x = {}) => fish(id, { state: 'needs_you', needs: 'Bash: git', ...x });
 const shown = (...list) => view(list, NOW, {});
-// Feeds snapshots through as the page does and says which of them chime.
-const chimes = (...snapshots) => {
-  let before = null;
-  return snapshots.map((s) => {
-    if (s === 'reconnect') {
-      before = null;
-      return '-';
-    }
-    const rang = startedWaiting(before, s);
-    before = waitsIn(s);
-    return rang;
+// Gives views to the page's own chimer, as they would arrive, and says which rang.
+const chimes = (...views) => {
+  let rang = 0;
+  const chimer = makeChimer(() => rang++);
+  return views.map((v) => {
+    const before = rang;
+    chimer.seen(v);
+    return rang - before;
   });
 };
 
 test('a fish that starts waiting chimes once', () => {
   const wait = shown(waiting('a'));
-  assert.deepEqual(chimes(shown(fish('a')), wait, wait), [false, true, false]);
+  assert.deepEqual(chimes(shown(fish('a')), wait, wait), [0, 1, 0]);
 });
 
 test('a session that first appears already waiting chimes', () => {
-  assert.deepEqual(chimes(shown(), shown(waiting('a'))), [false, true]);
+  assert.deepEqual(chimes(shown(), shown(waiting('a'))), [0, 1]);
 });
 
-test('the first snapshot of a connection never chimes, the next one can', () => {
-  const one = shown(waiting('a'));
-  const two = shown(waiting('a'), waiting('b'));
-  assert.deepEqual(chimes(one, 'reconnect', two, two), [false, '-', false, false]);
-  assert.deepEqual(chimes(one, 'reconnect', one, two), [false, '-', false, true]);
+test('the first view after a page load never chimes', () => {
+  assert.deepEqual(chimes(shown(waiting('a'), waiting('b'))), [0]);
+});
+
+test('two waits that begin together chime once', () => {
+  assert.deepEqual(chimes(shown(), shown(waiting('a'), waiting('b'))), [0, 1]);
 });
 
 test('a second fish chimes while the first still waits, and answering is silent', () => {
   const a = waiting('a');
-  assert.deepEqual(chimes(shown(a), shown(a, waiting('b')), shown(a, fish('b')), shown(a)), [false, true, false, false]);
+  assert.deepEqual(chimes(shown(a), shown(a, waiting('b')), shown(a, fish('b')), shown(a)), [0, 1, 0, 0]);
 });
 
 test('a new wait chimes even if the calm moment between was never seen', () => {
-  assert.deepEqual(chimes(shown(waiting('a', { since: 1 })), shown(waiting('a', { since: 2 }))), [false, true]);
+  assert.deepEqual(chimes(shown(waiting('a', { since: 1 })), shown(waiting('a', { since: 2 }))), [0, 1]);
 });
 
 test('news of a fish that is already waiting is silent', () => {
-  assert.deepEqual(chimes(shown(waiting('a')), shown(waiting('a', { seen: NOW + 5, needs: 'Edit: b.ts' }))), [false, false]);
+  assert.deepEqual(chimes(shown(waiting('a')), shown(waiting('a', { seen: NOW + 5, needs: 'Edit: b.ts' }))), [0, 0]);
 });
 
 test('a fish that only may be waiting does not chime, and does once it asks again', () => {
   const old = { since: NOW - 13 * 60 * MIN };
   const unsure = shown(waiting('a', { ...old, seen: NOW - 13 * 60 * MIN }));
   assert.equal(unsure[0].mood, 'unsure');
-  assert.deepEqual(chimes(shown(), unsure, shown(waiting('a', old))), [false, false, true]);
+  assert.deepEqual(chimes(shown(), unsure, shown(waiting('a', old))), [0, 0, 1]);
 });
 
 const MOODS = ['swim', 'float', 'sick', 'quiet', 'tap', 'unsure'];
@@ -187,6 +185,15 @@ test('short words are set larger, in the height the plan already allows', () => 
   assert.equal(roomiest(plan, fits(27)), 27);
   assert.equal(roomiest(plan, fits(5)), 20); // never smaller than planned
   assert.equal(roomiest({ size: 14, most: 3, width: 100 }, fits(999)), 14);
+});
+
+test('the waiting time is said in full, and alone when the phrase has no room', () => {
+  const fits = (limit) => (size, text) => size * text.length <= limit;
+  assert.deepEqual(waitText('tap', '1 h 39 min', 14, fits(9999)), { text: 'needs you for 1 h 39 min', size: 14 });
+  assert.deepEqual(waitText('unsure', '14 h', 14, fits(9999)), { text: 'still waiting? 14 h', size: 14 });
+  assert.deepEqual(waitText('tap', '1 h 39 min', 14, fits(24 * 12)), { text: 'needs you for 1 h 39 min', size: 12 });
+  assert.deepEqual(waitText('tap', '1 h 39 min', 14, fits(24 * 12 - 1)), { text: '1 h 39 min', size: 14 });
+  assert.deepEqual(waitText('tap', '1 h 39 min', 14, fits(50)), { text: '1 h 39 min', size: 5 }); // small, never cut
 });
 
 test('a session keeps its looks, and sessions differ', () => {

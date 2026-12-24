@@ -4,14 +4,19 @@ import { wrap } from './model.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-// The fish surely waiting in a view, and since when.
-export const waitsIn = (shown) => new Map(shown.filter((f) => f.mood === 'tap').map((f) => [f.id, f.since]));
-
-// Whether a wait began since `before` (an earlier waitsIn). Null means that there
-// is nothing to compare with: the first snapshot of a connection.
-export function startedWaiting(before, shown) {
-  if (!before) return false;
-  return [...waitsIn(shown)].some(([id, since]) => before.get(id) !== since);
+// Tells the page when to chime: `ring` is called once for each view in which a wait
+// began since the one before. What it knew outlasts a lost connection, so on return
+// only new waits ring. The first view of all has nothing to compare with.
+export function makeChimer(ring) {
+  let known = null; // the fish surely waiting, and since when
+  return {
+    seen(shown) {
+      const waits = new Map(shown.filter((f) => f.mood === 'tap').map((f) => [f.id, f.since]));
+      const before = known;
+      known = waits;
+      if (before && [...waits].some(([id, since]) => before.get(id) !== since)) ring();
+    },
+  };
 }
 
 const facesUs = (mood) => mood === 'tap' || mood === 'unsure';
@@ -77,6 +82,16 @@ export function textPlan({ w, h }, waits) {
 export function roomiest({ size, most }, fit) {
   for (let larger = Math.floor((size * most) / 3); larger > size; larger--) if (fit(larger)) return larger;
   return size;
+}
+
+// How long a fish has waited, as words that `fits(size, text)`. A time cut short would
+// mislead, so the phrase around it goes first, and then the time is made smaller.
+export function waitText(mood, time, size, fits) {
+  const phrase = `${mood === 'tap' ? 'needs you for' : 'still waiting?'} ${time}`;
+  for (let s = size; s >= Math.max(12, size * 0.8); s--) if (fits(s, phrase)) return { text: phrase, size: s };
+  let s = size;
+  while (s > 1 && !fits(s, time)) s--;
+  return { text: time, size: s };
 }
 
 // A session's name as lines, like wrap() but broken after its own punctuation:
