@@ -1,0 +1,5 @@
+{
+  "name": "agent-aquarium",
+  "version": "0.1.0",
+  "description": "Shows this session as a fish in your Agent Aquarium tank: its state, repository and the tool it waits on, never session content."
+}
