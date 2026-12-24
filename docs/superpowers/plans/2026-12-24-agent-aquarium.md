@@ -33,6 +33,29 @@
 4. The PC clock is wrong: quiet and expiry use the relay's clock, not the sender's (Task 4).
 5. Relay down, slow or erroring, or hook input is not JSON: the session notices nothing (Task 3).
 
+## Pre-flight Rulings
+
+These refine the tasks below and win over them where they differ. Include the ones for a task in its dispatch.
+
+- R1 (Task 1): also register PermissionDenied, Elicitation, SubagentStart and SubagentStop. `hooks.json` needs the
+  top-level `"hooks"` wrapper. SessionEnd is registered without `async` (its hooks share 1.5 s). `log.mjs` exports
+  `summarise` and only runs as a hook when executed directly. Add `probe/README.md`: exact steps for the owner, and
+  how to print the log in each setup.
+- R2 (Task 2): test that `tool_name` becomes `tool` and `agent_id` becomes `agent`, and that PermissionRequest for
+  an ordinary tool gives `needs_you` with its needs line.
+- R3 (Task 2): PowerShell counts as a shell. If a quote or backslash appears before the program name, or the program
+  name is not `^[A-Za-z0-9_.+-]{1,32}$` after taking the basename, send the tool name only.
+  Test: `TOKEN=a\\ hunter2 curl` gives `Bash`.
+- R4 (Task 3): SessionEnd is registered without `async`; `Interrupt` ignores `async`. Every handler has a short
+  `timeout`. The state file name keeps only `[A-Za-z0-9_-]` from the session id.
+- R5 (Task 4): ordering compares a report's `at` with the `at` of the last state *change*, so a parallel tool's
+  heartbeat cannot cause an earlier permission prompt to be ignored. Test: working at 0, working (Read) at 2,
+  needs_you at 1 gives `needs_you`.
+- R6 (Task 4): a wait raised by a subagent is cleared only by the same tool from the same subagent, `your_turn` or
+  `gone`, never by main-agent activity. After a denial a fish may keep tapping until the turn ends.
+- R7 (Task 4): only bad-key requests are slowed, counted per client address. A valid key is never refused.
+- R8 (Task 6): the page pings every 10 s and measures ages with the relay's clock (`now` in the message).
+
 ## File Structure
 
 ```
