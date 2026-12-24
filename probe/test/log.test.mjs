@@ -115,6 +115,16 @@ test('usage key names come from the last transcript entry that has them', (t) =>
   assert.equal(summarise({ transcript_path: join(dir, 'missing') }, {}).usageKeys, undefined);
 });
 
+test('only the last 64 KB of the transcript is read', (t) => {
+  const transcript = join(scratch(t), 't.jsonl');
+  const entry = (key) => `${JSON.stringify({ message: { usage: { [key]: 1 } } })}\n`;
+  const filler = `${JSON.stringify({ message: { content: 'x'.repeat(70 * 1024) } })}\n`;
+  writeFileSync(transcript, entry('old_key') + filler);
+  assert.equal(summarise({ transcript_path: transcript }, {}).usageKeys, undefined);
+  writeFileSync(transcript, filler + entry('new_key'));
+  assert.deepEqual(summarise({ transcript_path: transcript }, {}).usageKeys, ['new_key']);
+});
+
 test('the hook appends one line per event and says nothing', (t) => {
   const dir = scratch(t);
   assertSilent(runHook(JSON.stringify({ hook_event_name: 'SessionStart', prompt: 'hunter2' }), dir));

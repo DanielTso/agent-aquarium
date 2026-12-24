@@ -41,71 +41,95 @@ Do all five, in this order:
 The desktop app and IDE come before the terminal so you can see whether they get the plugin on
 their own.
 
+### Permission mode
+
+- **On your PC** (all four places): use the normal mode that asks before running commands, not
+  auto, accept-all or bypass.
+- **In the cloud:** choose **Accept edits**. claude.ai/code offers only Accept edits, Plan and
+  Auto, and Accept edits runs most commands without asking. So you may see **no permission
+  prompt** below.
+
+**To try to force a prompt in the cloud (untried):**
+
+1. Make a new, throwaway GitHub repository.
+2. In it, add a file named `.claude/settings.json` with exactly this inside:
+
+   ```json
+   { "permissions": { "ask": ["Bash(node:*)"] } }
+   ```
+
+3. Start the cloud session with **only that one repository** selected. With more than one, the
+   file's permission rules are not read.
+
+For every step below that expects a prompt, write down which of these you saw:
+
+- **No prompt appeared.** The command simply ran. This is a result of its own: write "no
+  prompt" and carry on; there is nothing to choose. In step 5, still press Stop while the command
+  runs.
+- **A prompt appeared.** Write "prompt". Only then can a missing line in the log mean that
+  Claude Code sent no signal.
+
 ### The actions
 
-Start a **new** session. Use the normal permission mode that asks before running commands (not
-auto, accept-all or bypass). Where you see "count to 10", it lets the log show which signals
-come from your choice and which come later.
+Start a **new** session. Where you see "count to 10", it lets the log show which signals come
+from your choice and which come later. "The same line" means the command line in step 2.
 
 1. Type: `Ask me a multiple-choice question with the AskUserQuestion tool.`
    Count to 10, then answer it.
 2. Type: `Run this exact command: node -e "setTimeout(()=>{}, 30000)"`
    When it asks permission, count to 10, then choose plain **Yes** (never "don't ask again").
    Wait until Claude has finished.
-3. Type the same line again. Count to 10, then choose **No**. Count to 10 again.
-4. Type the same line again. Count to 10, then press **Esc** (if Esc does nothing, use the
-   Stop button). Count to 10 again.
-5. Type: `Run this in the background and end your reply straight away: node -e "setTimeout(()=>{}, 60000)"`
+3. Type the same line again. When it asks, count to 10, then choose **No**. Count to 10 again.
+4. Type the same line again. When it asks, count to 10, then press **Esc** (if Esc does
+   nothing, use the Stop button). Count to 10 again.
+5. Type the same line again. When it asks, choose plain **Yes**. While the command is running,
+   count to 10, then press **Esc** (or Stop). Count to 10 again.
+6. Type: `Run this in the background and end your reply straight away: node -e "setTimeout(()=>{}, 60000)"`
    Choose **Yes**, then wait 2 minutes.
-6. Type: `Use a subagent to run this exact command, and wait for it to finish: node -e "setTimeout(()=>{}, 30000)"`
+7. Type: `Use a subagent to run this exact command, and wait for it to finish: node -e "setTimeout(()=>{}, 30000)"`
    (A subagent is a helper that Claude starts for part of a job.) When it asks permission,
    count to 10, then choose plain **Yes**. Wait until Claude has finished.
-7. **Cloud only, something to try (untested):** type `/clear`. It empties the conversation. If
+8. **Cloud only, something to try (untested):** type `/clear`. It empties the conversation. If
    it works there, the log may gain a `SessionEnd` line that you can see when you print it. If
    `/clear` is not offered or does nothing, carry on and write that down.
-8. **Cloud only:** print the log now (see below), before you end the session.
-9. End the session:
-   - Terminal and WSL: type `/exit`.
-   - Desktop app: archive the session in the session list.
-   - IDE extension: close the Claude Code tab.
-   - Cloud: archive the session.
+9. **Cloud only:** print the log now, before you end the session. Type:
 
-Write down for each place: did a log file appear, did each permission prompt appear
-(including the subagent's), and did Esc work (or did you use Stop).
+   ```text
+   Find the file aquarium-probe.jsonl in the temporary folder (usually /tmp) and show me the whole file, unshortened, in a code block in your reply.
+   ```
 
-## Print the log
+   Copy the code block from the reply, not the command's output, which the screen may cut
+   short. If the reply leaves lines out, ask for the rest.
+10. End the session:
+    - Terminal and WSL: type `/exit`.
+    - Desktop app: archive the session in the session list.
+    - IDE extension: close the Claude Code tab.
+    - Cloud: archive the session.
+11. **PC only:** print and rename the log **before you start the next place**, so that two
+    places do not end up in one file.
+
+    Terminal, desktop app and IDE extension share one file. In PowerShell, run both lines,
+    changing `desktop` to `ide` or `terminal` to match the place:
+
+    ```powershell
+    Get-Content "$env:TEMP\aquarium-probe.jsonl"
+    Rename-Item "$env:TEMP\aquarium-probe.jsonl" aquarium-probe-desktop.jsonl
+    ```
+
+    WSL has its own file. Inside WSL:
+
+    ```bash
+    cat /tmp/aquarium-probe.jsonl
+    mv /tmp/aquarium-probe.jsonl /tmp/aquarium-probe-wsl.jsonl
+    ```
 
 Copy what each place prints and give it to the Claude session that is building the aquarium.
+Also say, for each place: whether a log file appeared, "prompt" or "no prompt" for steps 2 to
+7, and whether Esc worked (or you used Stop).
 
-**Cloud session.** Type into that same session:
-
-```text
-Find the file aquarium-probe.jsonl in the temporary folder (usually /tmp) and print all of it.
-```
-
-A `SessionEnd` line from `/clear` does not show what archiving does. To check that, you can
-reopen the archived session and ask again. If a new `SessionEnd` line is there, note it. If the
-file is gone, note "cannot tell".
-
-**Terminal, desktop app, IDE extension.** In PowerShell:
-
-```powershell
-Get-Content "$env:TEMP\aquarium-probe.jsonl"
-```
-
-These three share one temporary folder, so rename the file **after each of them**, before you
-start the next. Change the last word to `desktop`, `ide` or `terminal`:
-
-```powershell
-Rename-Item "$env:TEMP\aquarium-probe.jsonl" aquarium-probe-desktop.jsonl
-```
-
-**WSL.** Inside WSL:
-
-```bash
-cat /tmp/aquarium-probe.jsonl
-mv /tmp/aquarium-probe.jsonl /tmp/aquarium-probe-wsl.jsonl
-```
+A `SessionEnd` line from `/clear` does not show what archiving does. To check that in the
+cloud, you can reopen the archived session and repeat step 9. If a new `SessionEnd` line is
+there, note it. If the file is gone, note "cannot tell".
 
 ## If there is no log file
 
@@ -114,10 +138,13 @@ That is a useful result, so write it down. Then check:
 1. Did the plugin arrive? In the terminal or WSL, type `/plugin` and look for
    `aquarium-probe@synced`. It can arrive a little after Claude Code starts: type
    `/reload-plugins`, or `/exit` and start again. Then repeat the actions.
-2. Does `node --version` work there? In a cloud session, ask Claude to run it.
+2. Does `node --version` work there? In a cloud session, ask Claude to run it. On Windows,
+   Claude Code runs these signals in Git Bash when it is installed, so check in Git Bash too,
+   not only in PowerShell.
 3. If the desktop app or IDE extension had no log, try it once more after the terminal test.
 
 ## When all the results are in
 
 Remove the probe: at <https://claude.ai/customize/plugins/yours>, open **aquarium-probe**, open
-its menu and select **Remove**. You can then delete the `aquarium-probe*.jsonl` files.
+its menu and select **Remove**. You can then delete the `aquarium-probe*.jsonl` files and the
+throwaway repository.

@@ -1,6 +1,6 @@
 // Throwaway probe: one line per hook event, in <temp dir>/aquarium-probe.jsonl.
 // It records names, counts and numbers, never session content.
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, closeSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,10 +23,23 @@ function sessionPrefix(id) {
   return typeof id === 'string' ? id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8) || undefined : undefined;
 }
 
+// Transcripts grow large and SessionEnd hooks have little time, so only the end is read.
+function readTail(path, bytes = 64 * 1024) {
+  const file = openSync(path, 'r');
+  try {
+    const { size } = fstatSync(file);
+    const buffer = Buffer.alloc(Math.min(size, bytes));
+    const length = readSync(file, buffer, 0, buffer.length, size - buffer.length);
+    return buffer.toString('utf8', 0, length);
+  } finally {
+    closeSync(file);
+  }
+}
+
 function lastUsageKeys(path) {
   let lines;
   try {
-    lines = readFileSync(path, 'utf8').split('\n');
+    lines = readTail(path).split('\n');
   } catch {
     return undefined; // no transcript
   }
