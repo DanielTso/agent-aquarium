@@ -150,6 +150,8 @@ hours without news. A "needs you" fish is never removed by time alone: after 12 
 - Hooks in `~/.claude/settings.json` do not run in cloud sessions. Plugins installed only on the PC are
   not available there either, hence the account-level plugin.
 - Free tier hosting is the target.
+- Cloud sessions offer only Accept edits, Plan and Auto, and run most commands without asking (checked in the
+  docs while building). There, "needs you" will mostly mean a question or a plan to approve.
 - The page runs in the tablet's browser, over HTTPS, full screen. Sound needs a tap first.
 
 ## Approaches considered

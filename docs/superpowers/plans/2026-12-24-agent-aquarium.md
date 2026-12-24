@@ -56,6 +56,8 @@ These refine the tasks below and win over them where they differ. Include the on
 - R7 (Task 4): only bad-key requests are slowed, counted per client address. A valid key is never refused.
 - R8 (Task 6): the page pings every 10 s and measures ages with the relay's clock (`now` in the message).
 - R9 (all tasks): Node 22 does not accept a test folder; run `node --test "<folder>/*.test.mjs"`.
+- R10 (Task 1): cloud sessions offer only Accept edits, Plan and Auto, so Step 6 cannot assume a prompt appears there.
+  The probe README says how to try to force one, and "no prompt appeared" is recorded as its own result.
 
 ## File Structure
 
