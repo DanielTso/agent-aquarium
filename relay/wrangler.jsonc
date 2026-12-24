@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agent-aquarium",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  "durable_objects": {
+    "bindings": [{ "name": "TANK", "class_name": "Tank" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tank"] }]
+}
